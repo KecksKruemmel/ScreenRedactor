@@ -70,11 +70,21 @@ class TextMatcher:
             r"[MN][A-Za-z\d]{23,25}\.[\w-]{6}\.[\w-]{27,}|"
             r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b"
         )
+        self.key_prefix = re.compile(r"\b(?:sk|pk|rk|gh[pousr]|xox[abprs])[\s\-_.?:]{1,2}[\w\-.?]{16,}", re.IGNORECASE)
+        self.token_like = re.compile(r"[A-Za-z0-9_\-+/=]{24,}")
         self.ip = re.compile(r"\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b")
         self.iban = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b", f)
         self.card = re.compile(r"\b(?:\d[ -]?){13,19}\b")
         self.phone = re.compile(r"(?:\+|\b00)\d{1,3}[ /-]?\(?\d{2,5}\)?[ /-]?\d{3,}(?:[ /-]?\d{2,})*\b|\b0\d{2,5}[ /-]\d{4,}(?:[ /-]?\d{2,})*\b")
         self.custom = [t.strip().casefold() for t in custom_terms if len(t.strip()) >= 3]
+
+    def _random_token(self, text: str) -> bool:
+        for token in self.token_like.findall(text):
+            digits = sum(c.isdigit() for c in token)
+            letters = sum(c.isalpha() for c in token)
+            if digits >= 3 and letters >= 3:
+                return True
+        return False
 
     def _card(self, text: str) -> bool:
         if re.search(r"\b[A-Z]{2}\d{2}\b", text, re.IGNORECASE):
@@ -107,7 +117,7 @@ class TextMatcher:
             return "Eigener Begriff"
         if self.email.search(cleaned):
             return "E-Mail"
-        if self.api_key.search(cleaned):
+        if self.api_key.search(cleaned) or self.key_prefix.search(cleaned) or self._random_token(cleaned):
             return "API-Schluessel"
         if self._iban(cleaned):
             return "IBAN"
@@ -139,15 +149,18 @@ class TextMatcher:
         return False
 
 
-def _value_of(label: Box, other: Box) -> bool:
+def _neighbour(label: Box, other: Box):
     lx1, ly1, lx2, ly2 = label
     ox1, oy1, ox2, oy2 = other
     lh = max(1, ly2 - ly1)
     v_overlap = min(ly2, oy2) - max(ly1, oy1)
-    right = v_overlap >= 0.5 * min(lh, oy2 - oy1) and 0 <= ox1 - lx2 <= 4 * lh + 40
+    if v_overlap >= 0.5 * min(lh, oy2 - oy1) and ox1 > lx1 + 0.3 * (lx2 - lx1) and -lh <= ox1 - lx2 <= 4 * lh + 40:
+        return 0, max(0, ox1 - lx2)
     h_overlap = min(lx2, ox2) - max(lx1, ox1)
-    below = 0 <= oy1 - ly2 <= 1.5 * lh and (h_overlap > 0 or abs(ox1 - lx1) <= 2 * lh)
-    return right or below
+    gap = oy1 - ly2
+    if oy1 > ly1 + 0.5 * lh and -0.3 * lh <= gap <= 0.8 * lh and (h_overlap > 0 or abs(ox1 - lx1) <= 2 * lh):
+        return 1, max(0, gap)
+    return None
 
 
 def find_sensitive(items: Sequence[Tuple[Box, str]], matcher: TextMatcher) -> List[Tuple[Box, str]]:
@@ -161,11 +174,17 @@ def find_sensitive(items: Sequence[Tuple[Box, str]], matcher: TextMatcher) -> Li
     for i, (box, text) in enumerate(items):
         if not text or not matcher.is_label(text):
             continue
+        best = None
         for j, (other, other_text) in enumerate(items):
-            if j == i or j in flagged or not other_text or not _value_of(box, other):
+            if j == i or not other_text:
                 continue
+            rank = _neighbour(box, other)
+            if rank is not None and (best is None or rank < best[0]):
+                best = (rank, j)
+        if best is not None and best[1] not in flagged:
+            j = best[1]
             flagged.add(j)
-            out.append((other, "Wert zu " + " ".join(text.split())[:24]))
+            out.append((items[j][0], "Wert zu " + " ".join(text.split())[:24]))
     return out
 
 
@@ -198,3 +217,54 @@ class BoxHistory:
         for _, boxes in self.entries:
             out.extend(boxes)
         return out
+
+
+FULL = "full"
+
+
+def merge_rects(rects: Sequence[Box], gap: int = 0) -> List[Box]:
+    out = [tuple(r) for r in rects]
+    changed = True
+    while changed:
+        changed = False
+        merged: List[Box] = []
+        while out:
+            x1, y1, x2, y2 = out.pop()
+            i = 0
+            while i < len(out):
+                a1, b1, a2, b2 = out[i]
+                if a1 <= x2 + gap and x1 <= a2 + gap and b1 <= y2 + gap and y1 <= b2 + gap:
+                    x1, y1, x2, y2 = min(x1, a1), min(y1, b1), max(x2, a2), max(y2, b2)
+                    out.pop(i)
+                    changed = True
+                else:
+                    i += 1
+            merged.append((x1, y1, x2, y2))
+        out = merged
+    return sorted(out)
+
+
+def plan_crops(rects: Sequence[Box], width: int, height: int, margin: int = 32, max_area: float = 0.4, min_side: int = 48):
+    if not rects:
+        return []
+    grown = []
+    for x1, y1, x2, y2 in rects:
+        x1, y1, x2, y2 = max(0, x1 - margin), max(0, y1 - margin), min(width, x2 + margin), min(height, y2 + margin)
+        if x2 - x1 < min_side:
+            x1, x2 = max(0, x1 - (min_side - (x2 - x1)) // 2), min(width, x1 + min_side)
+        if y2 - y1 < min_side:
+            y1, y2 = max(0, y1 - (min_side - (y2 - y1)) // 2), min(height, y1 + min_side)
+        grown.append((x1, y1, x2, y2))
+    crops = merge_rects(grown, gap=margin)
+    area = sum((x2 - x1) * (y2 - y1) for x1, y1, x2, y2 in crops)
+    return FULL if area > max_area * width * height else crops
+
+
+def combine_plans(a, b):
+    if a is None:
+        return b
+    if b is None:
+        return a
+    if a == FULL or b == FULL:
+        return FULL
+    return merge_rects(list(a) + list(b))

@@ -1,39 +1,41 @@
 @echo off
 cd /d "%~dp0"
 
-echo [1/4] Entferne evtl. vorhandenes onnxruntime (CPU-Version) ...
-python -m pip uninstall -y onnxruntime
-
-echo.
-echo [2/4] Installiere/aktualisiere benoetigte Pakete ...
-python -m pip install --upgrade customtkinter pyvirtualcam mss opencv-python numpy rapidocr onnxruntime-directml
+where python >nul 2>nul
 if errorlevel 1 (
-    echo.
-    echo FEHLER: Paketinstallation fehlgeschlagen. Siehe Meldung oben.
-    echo Falls dort "invalid distribution ~nnxruntime" steht: alle python.exe
-    echo im Taskmanager beenden, dann im Ordner
-    echo   %%LOCALAPPDATA%%\Programs\Python\Python313\Lib\site-packages
-    echo jeden Ordner loeschen, der mit ~nnxruntime beginnt. Danach dieses
-    echo Skript erneut starten.
+    echo Python wurde nicht gefunden. Bitte Python 3.10 oder neuer installieren: https://www.python.org/downloads/
     pause
     exit /b 1
 )
 
-echo.
-echo [3/4] Pruefe DirectML Verfuegbarkeit ...
-python -c "import onnxruntime as ort; p=ort.get_available_providers(); print('Provider:', p); print('DirectML verfuegbar' if 'DmlExecutionProvider' in p else 'DirectML NICHT verfuegbar, es wird CPU verwendet')"
+if not exist ".venv\Scripts\python.exe" (
+    echo [1/3] Lege eigene Python-Umgebung an ^(.venv^) ...
+    python -m venv .venv
+    if errorlevel 1 goto :fail
+)
 
-echo.
-echo [4/4] Starte ScreenRedactor ...
-set OMP_NUM_THREADS=4
-set MKL_NUM_THREADS=4
-set OPENBLAS_NUM_THREADS=4
-python realtime_screen_redactor_virtualcam.py
+echo [2/3] Pruefe Pakete ...
+".venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check -r requirements.txt
+if errorlevel 1 goto :fail
+".venv\Scripts\python.exe" -c "import onnxruntime as o, sys; sys.exit(0 if 'DmlExecutionProvider' in o.get_available_providers() else 1)" >nul 2>nul
+if errorlevel 1 (
+    echo        Repariere ONNX Runtime ^(CPU-Version hatte DirectML ueberschrieben^) ...
+    ".venv\Scripts\python.exe" -m pip uninstall -y -q onnxruntime >nul 2>nul
+    ".venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check --force-reinstall --no-deps onnxruntime-directml==1.24.4
+    if errorlevel 1 goto :fail
+)
+
+echo [3/3] Starte ScreenRedactor ...
+".venv\Scripts\python.exe" realtime_screen_redactor_virtualcam.py
 if errorlevel 1 (
     echo.
     echo Das Programm wurde mit einem Fehler beendet, siehe Meldung oben.
+    pause
 )
+exit /b 0
 
+:fail
 echo.
-echo ScreenRedactor stopped.
+echo FEHLER bei der Einrichtung, siehe Meldung oben.
 pause
+exit /b 1

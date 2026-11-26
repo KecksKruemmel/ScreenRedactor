@@ -1,32 +1,21 @@
 @echo off
 setlocal
-
 cd /d "%~dp0"
 
-echo.
-echo Building ScreenRedactor.exe
-echo This is fast: RapidOCR uses small ONNXRuntime models.
-echo.
-
-where python >nul 2>nul
-if errorlevel 1 (
-    echo Python was not found in PATH.
-    echo Open PowerShell and check that "python --version" works first.
+if not exist ".venv\Scripts\python.exe" (
+    echo Bitte zuerst start_screen_redactor.bat einmal ausfuehren, das richtet die Umgebung ein.
     pause
     exit /b 1
 )
 
-python -m pip install --upgrade pyinstaller
-if errorlevel 1 (
-    echo Failed to install or update PyInstaller.
-    pause
-    exit /b 1
-)
+".venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check pyinstaller
+if errorlevel 1 goto :fail
 
-python -m PyInstaller ^
+".venv\Scripts\python.exe" -m PyInstaller ^
   --noconfirm ^
   --clean ^
   --onedir ^
+  --windowed ^
   --name ScreenRedactor ^
   --collect-all rapidocr ^
   --collect-all onnxruntime ^
@@ -34,18 +23,18 @@ python -m PyInstaller ^
   --collect-all pyvirtualcam ^
   --collect-submodules mss ^
   --collect-submodules cv2 ^
+  --hidden-import ocr_engine ^
+  --hidden-import redactor_core ^
   realtime_screen_redactor_virtualcam.py
-
-if errorlevel 1 (
-    echo.
-    echo Build failed.
-    pause
-    exit /b 1
-)
+if errorlevel 1 goto :fail
 
 echo.
-echo Done.
-echo EXE:
-echo %CD%\dist\ScreenRedactor\ScreenRedactor.exe
-echo.
+echo Fertig: %CD%\dist\ScreenRedactor\ScreenRedactor.exe
 pause
+exit /b 0
+
+:fail
+echo.
+echo Build fehlgeschlagen.
+pause
+exit /b 1
