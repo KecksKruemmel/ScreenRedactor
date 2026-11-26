@@ -1,0 +1,200 @@
+from __future__ import annotations
+
+import difflib
+import re
+from collections import deque
+from typing import Iterable, List, Optional, Sequence, Tuple
+
+Box = Tuple[int, int, int, int]
+
+SECRET_WORDS = (
+    "password", "passwort", "kennwort", "passwd", "pwd",
+    "token", "tocken", "tokken", "t0ken",
+    "secret", "apikey", "api_key", "bearer", "authorization",
+    "auth", "session", "cookie", "credential", "credentials",
+)
+
+
+def fold_word(word: str) -> str:
+    return (
+        word.replace("0", "o")
+        .replace("1", "l")
+        .replace("3", "e")
+        .replace("4", "a")
+        .replace("5", "s")
+        .replace("7", "t")
+        .replace("_", "")
+    )
+
+
+def iou(a: Box, b: Box) -> float:
+    ax1, ay1, ax2, ay2 = a
+    bx1, by1, bx2, by2 = b
+    ix1, iy1 = max(ax1, bx1), max(ay1, by1)
+    ix2, iy2 = min(ax2, bx2), min(ay2, by2)
+    iw, ih = max(0, ix2 - ix1), max(0, iy2 - iy1)
+    inter = iw * ih
+    area_a = max(1, (ax2 - ax1) * (ay2 - ay1))
+    area_b = max(1, (bx2 - bx1) * (by2 - by1))
+    return inter / float(area_a + area_b - inter)
+
+
+def luhn_ok(digits: str) -> bool:
+    total, double = 0, False
+    for ch in reversed(digits):
+        d = int(ch)
+        if double:
+            d = d * 2 - 9 if d > 4 else d * 2
+        total += d
+        double = not double
+    return total % 10 == 0
+
+
+class TextMatcher:
+
+    def __init__(self, custom_terms: Iterable[str] = ()) -> None:
+        f = re.IGNORECASE
+        self.email = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", f)
+        self.secret_word = re.compile(
+            r"\b(password|passwort|kennwort|passwd|pwd|token|tocken|tokken|t0ken|secret|"
+            r"api[_ -]?key|apikey|access[_ -]?key|private[_ -]?key|bearer|"
+            r"authorization|auth|client[_ -]?secret|refresh[_ -]?token|"
+            r"session|cookie|credential|credentials|pin|tan|iban)\b",
+            f,
+        )
+        self.api_key = re.compile(
+            r"\b(?:sk-[A-Za-z0-9_-]{15,}|sk-proj-[A-Za-z0-9_-]{15,}|sk-ant-[A-Za-z0-9_-]{15,}|"
+            r"pk_[A-Za-z0-9_-]{15,}|xox[baprs]-[A-Za-z0-9-]{15,}|"
+            r"gh[pousr]_[A-Za-z0-9_]{15,}|github_pat_[A-Za-z0-9_]{15,}|"
+            r"AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{25,}|"
+            r"[MN][A-Za-z\d]{23,25}\.[\w-]{6}\.[\w-]{27,}|"
+            r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b"
+        )
+        self.ip = re.compile(r"\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b")
+        self.iban = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b", f)
+        self.card = re.compile(r"\b(?:\d[ -]?){13,19}\b")
+        self.phone = re.compile(r"(?:\+|\b00)\d{1,3}[ /-]?\(?\d{2,5}\)?[ /-]?\d{3,}(?:[ /-]?\d{2,})*\b|\b0\d{2,5}[ /-]\d{4,}(?:[ /-]?\d{2,})*\b")
+        self.custom = [t.strip().casefold() for t in custom_terms if len(t.strip()) >= 3]
+
+    def _card(self, text: str) -> bool:
+        if re.search(r"\b[A-Z]{2}\d{2}\b", text, re.IGNORECASE):
+            return False
+        for m in self.card.finditer(text):
+            digits = re.sub(r"\D", "", m.group())
+            if 13 <= len(digits) <= 19 and luhn_ok(digits):
+                return True
+        return False
+
+    def _iban(self, text: str) -> bool:
+        return any(sum(c.isdigit() for c in m.group()) >= 12 for m in self.iban.finditer(text))
+
+    def _custom(self, text: str) -> bool:
+        low = text.casefold()
+        words = re.findall(r"\w{4,}", low)
+        for term in self.custom:
+            if term in low:
+                return True
+            for part in re.findall(r"\w{5,}", term):
+                if any(difflib.SequenceMatcher(None, w, part).ratio() >= 0.85 for w in words):
+                    return True
+        return False
+
+    def classify(self, text: str) -> Optional[str]:
+        cleaned = " ".join(text.split())
+        if len(cleaned) < 3:
+            return None
+        if self._custom(cleaned):
+            return "Eigener Begriff"
+        if self.email.search(cleaned):
+            return "E-Mail"
+        if self.api_key.search(cleaned):
+            return "API-Schluessel"
+        if self._iban(cleaned):
+            return "IBAN"
+        if self._card(cleaned):
+            return "Kartennummer"
+        if self.phone.search(cleaned):
+            return "Telefonnummer"
+        if self.ip.search(cleaned):
+            return "IP-Adresse"
+        if self.secret_word.search(cleaned) or self._fuzzy(cleaned):
+            return "Passwort/Token"
+        return None
+
+    def is_secret(self, text: str) -> bool:
+        return self.classify(text) is not None
+
+    def is_label(self, text: str) -> bool:
+        cleaned = " ".join(text.split())
+        return bool(cleaned) and len(cleaned) <= 40 and (bool(self.secret_word.search(cleaned)) or self._fuzzy(cleaned))
+
+    def _fuzzy(self, text: str) -> bool:
+        for w in re.findall(r"[A-Za-z0-9_]{3,}", text.lower()):
+            folded = fold_word(w)
+            for target in SECRET_WORDS:
+                if folded == target:
+                    return True
+                if len(folded) >= 5 and difflib.SequenceMatcher(None, folded, target).ratio() >= 0.78:
+                    return True
+        return False
+
+
+def _value_of(label: Box, other: Box) -> bool:
+    lx1, ly1, lx2, ly2 = label
+    ox1, oy1, ox2, oy2 = other
+    lh = max(1, ly2 - ly1)
+    v_overlap = min(ly2, oy2) - max(ly1, oy1)
+    right = v_overlap >= 0.5 * min(lh, oy2 - oy1) and 0 <= ox1 - lx2 <= 4 * lh + 40
+    h_overlap = min(lx2, ox2) - max(lx1, ox1)
+    below = 0 <= oy1 - ly2 <= 1.5 * lh and (h_overlap > 0 or abs(ox1 - lx1) <= 2 * lh)
+    return right or below
+
+
+def find_sensitive(items: Sequence[Tuple[Box, str]], matcher: TextMatcher) -> List[Tuple[Box, str]]:
+    out: List[Tuple[Box, str]] = []
+    flagged = set()
+    for i, (box, text) in enumerate(items):
+        kind = matcher.classify(text) if text else None
+        if kind:
+            flagged.add(i)
+            out.append((box, kind))
+    for i, (box, text) in enumerate(items):
+        if not text or not matcher.is_label(text):
+            continue
+        for j, (other, other_text) in enumerate(items):
+            if j == i or j in flagged or not other_text or not _value_of(box, other):
+                continue
+            flagged.add(j)
+            out.append((other, "Wert zu " + " ".join(text.split())[:24]))
+    return out
+
+
+class FrameDelay:
+
+    def __init__(self, delay: float) -> None:
+        self.delay = max(0.0, delay)
+        self.frames: deque = deque()
+
+    def push(self, now: float, frame):
+        self.frames.append((now, frame))
+        due = now - self.delay
+        while len(self.frames) > 1 and self.frames[1][0] <= due:
+            self.frames.popleft()
+        return self.frames[0] if self.frames[0][0] <= due else None
+
+
+class BoxHistory:
+
+    def __init__(self) -> None:
+        self.entries: deque = deque()
+
+    def add(self, now: float, boxes: Sequence[Box]) -> None:
+        self.entries.append((now, list(boxes)))
+
+    def since(self, t: float) -> List[Box]:
+        while len(self.entries) > 1 and self.entries[1][0] <= t:
+            self.entries.popleft()
+        out: List[Box] = []
+        for _, boxes in self.entries:
+            out.extend(boxes)
+        return out

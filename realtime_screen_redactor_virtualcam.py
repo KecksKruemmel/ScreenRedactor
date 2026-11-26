@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-import difflib
+import json
 import os
 import queue
-import re
 import threading
 import time
 from collections import deque
 from dataclasses import dataclass
+from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
 
 import cv2
@@ -18,45 +18,15 @@ import pyvirtualcam
 from pyvirtualcam import PixelFormat
 from rapidocr import EngineType, ModelType, RapidOCR
 
-Box = Tuple[int, int, int, int]
+from redactor_core import Box, BoxHistory, FrameDelay, TextMatcher, find_sensitive, iou
+
+SETTINGS = Path(os.environ.get("APPDATA", Path.home())) / "ScreenRedactor" / "settings.json"
 
 MODEL_TIERS = {
     "tiny": ModelType.TINY,
     "small": ModelType.SMALL,
     "medium": ModelType.MEDIUM,
 }
-
-SECRET_WORDS = (
-    "password", "passwort", "kennwort", "passwd", "pwd",
-    "token", "tocken", "tokken", "t0ken",
-    "secret", "apikey", "api_key", "bearer", "authorization",
-    "auth", "session", "cookie", "credential", "credentials",
-)
-
-
-def fold_word(word: str) -> str:
-    return (
-        word.replace("0", "o")
-        .replace("1", "l")
-        .replace("3", "e")
-        .replace("4", "a")
-        .replace("5", "s")
-        .replace("7", "t")
-        .replace("_", "")
-    )
-
-
-def iou(a: Box, b: Box) -> float:
-    ax1, ay1, ax2, ay2 = a
-    bx1, by1, bx2, by2 = b
-    ix1, iy1 = max(ax1, bx1), max(ay1, by1)
-    ix2, iy2 = min(ax2, bx2), min(ay2, by2)
-    iw, ih = max(0, ix2 - ix1), max(0, iy2 - iy1)
-    inter = iw * ih
-    area_a = max(1, (ax2 - ax1) * (ay2 - ay1))
-    area_b = max(1, (bx2 - bx1) * (by2 - by1))
-    return inter / float(area_a + area_b - inter)
-
 
 @dataclass(frozen=True)
 class Config:
@@ -81,6 +51,8 @@ class Config:
     change_threshold: float = 3.0
     change_sample_width: int = 160
     change_max_interval: float = 5.0
+    safety_delay_ms: int = 400
+    custom_terms: Tuple[str, ...] = ()
 
 
 @dataclass
@@ -89,60 +61,6 @@ class Region:
     updated: float
     created: float
     template: Optional[np.ndarray] = None
-
-
-class TextMatcher:
-    def __init__(self) -> None:
-        f = re.IGNORECASE
-        self.email = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", f)
-        self.secret_word = re.compile(
-            r"\b(password|passwort|kennwort|passwd|pwd|token|tocken|tokken|t0ken|secret|"
-            r"api[_ -]?key|apikey|access[_ -]?key|private[_ -]?key|bearer|"
-            r"authorization|auth|client[_ -]?secret|refresh[_ -]?token|"
-            r"session|cookie|credential|credentials)\b",
-            f,
-        )
-        self.api_key = re.compile(
-            r"\b(?:sk-[A-Za-z0-9_-]{15,}|sk-proj-[A-Za-z0-9_-]{15,}|"
-            r"pk_[A-Za-z0-9_-]{15,}|xox[baprs]-[A-Za-z0-9-]{15,}|"
-            r"gh[pousr]_[A-Za-z0-9_]{15,}|github_pat_[A-Za-z0-9_]{15,}|"
-            r"AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{25,}|"
-            r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b"
-        )
-        self.ip = re.compile(r"\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b")
-
-    def is_secret(self, text: str) -> bool:
-        cleaned = " ".join(text.split())
-        if len(cleaned) < 3:
-            return False
-        if self.email.search(cleaned) or self.secret_word.search(cleaned):
-            return True
-        if self.api_key.search(cleaned) or self.ip.search(cleaned):
-            return True
-        return self._fuzzy(cleaned)
-
-    def classify(self, text: str) -> str:
-        cleaned = " ".join(text.split())
-        if self.email.search(cleaned):
-            return "E-Mail"
-        if self.api_key.search(cleaned):
-            return "API-Schluessel"
-        if self.ip.search(cleaned):
-            return "IP-Adresse"
-        if self.secret_word.search(cleaned) or self._fuzzy(cleaned):
-            return "Passwort/Token"
-        return "Sensibler Text"
-
-    def _fuzzy(self, text: str) -> bool:
-        words = re.findall(r"[A-Za-z0-9_]{3,}", text.lower())
-        for w in words:
-            folded = fold_word(w)
-            for target in SECRET_WORDS:
-                if folded == target:
-                    return True
-                if len(folded) >= 5 and difflib.SequenceMatcher(None, folded, target).ratio() >= 0.78:
-                    return True
-        return False
 
 
 class ScreenCapture:
@@ -196,6 +114,8 @@ class StreamerState:
         self.log: deque = deque(maxlen=300)
         self.flip_h = False
         self.flip_v = False
+        self.curtain = False
+        self.ocr_ms = 0.0
 
     def set_status(self, status: str) -> None:
         with self.lock:
@@ -206,11 +126,20 @@ class StreamerState:
             self.status = "fehler"
             self.error = message
 
-    def update_stats(self, fps: float, texts: int, hits_now: int) -> None:
+    def update_stats(self, fps: float, texts: int, hits_now: int, ocr_ms: float = 0.0) -> None:
         with self.lock:
             self.fps = fps
             self.texts = texts
             self.hits_now = hits_now
+            self.ocr_ms = ocr_ms
+
+    def set_curtain(self, on: bool) -> None:
+        with self.lock:
+            self.curtain = on
+
+    def get_curtain(self) -> bool:
+        with self.lock:
+            return self.curtain
 
     def set_flip(self, flip_h: bool, flip_v: bool) -> None:
         with self.lock:
@@ -234,6 +163,7 @@ class StreamerState:
                 "texts": self.texts,
                 "hits_now": self.hits_now,
                 "hits_total": self.hits_total,
+                "ocr_ms": self.ocr_ms,
                 "error": self.error,
                 "log": list(self.log),
             }
@@ -285,7 +215,7 @@ class OCRWorker:
             for r in self.regions:
                 x1, y1, x2, y2 = r.box
                 bw, bh = x2 - x1, y2 - y1
-                if r.template is None or bw < 6 or bh < 6:
+                if r.template is None or bw < 6 or bh < 6 or float(r.template.std()) < 4.0:
                     tracked.append(r)
                     continue
 
@@ -423,30 +353,28 @@ class OCRWorker:
         pad = self.cfg.padding
         regions: List[Region] = []
         current_boxes: List[Box] = []
+        items: List[Tuple[Box, str]] = []
         for box, text in zip(boxes, texts):
-            if not text or not self.matcher.is_secret(text):
-                continue
             pts = np.asarray(box, dtype=np.float32)
             x1 = int(np.clip(np.min(pts[:, 0]) * inv, 0, w - 1)) - pad
             y1 = int(np.clip(np.min(pts[:, 1]) * inv, 0, h - 1)) - pad
             x2 = int(np.clip(np.max(pts[:, 0]) * inv, 0, w - 1)) + pad
             y2 = int(np.clip(np.max(pts[:, 1]) * inv, 0, h - 1)) + pad
-            rect = (max(0, x1), max(0, y1), min(w - 1, x2), min(h - 1, y2))
+            items.append(((max(0, x1), max(0, y1), min(w - 1, x2), min(h - 1, y2)), text or ""))
+        for rect, label in find_sensitive(items, self.matcher):
             bx1, by1, bx2, by2 = rect
             crop = original[by1:by2, bx1:bx2]
             template = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY).copy() if crop.size > 0 else None
             regions.append(Region(rect, now, now, template))
             current_boxes.append(rect)
-            is_new = all(iou(rect, prev) < 0.3 for prev in self.prev_boxes)
-            if is_new:
-                self.state.add_log(self.matcher.classify(text))
+            if all(iou(rect, prev) < 0.3 for prev in self.prev_boxes):
+                self.state.add_log(label)
         self.prev_boxes = current_boxes
         return regions
 
 
-def redact(frame: np.ndarray, regions: Sequence[Region], mode: str) -> np.ndarray:
-    for r in regions:
-        x1, y1, x2, y2 = r.box
+def redact(frame: np.ndarray, boxes: Sequence[Box], mode: str) -> np.ndarray:
+    for x1, y1, x2, y2 in boxes:
         if x2 <= x1 or y2 <= y1:
             continue
         if mode == "blur":
@@ -475,7 +403,7 @@ class StreamThread(threading.Thread):
             self.state.set_error(str(exc))
             return
         print(f"[CAM] Monitor {self.cfg.monitor}: {capture.width}x{capture.height}, Ziel-FPS {self.cfg.fps}")
-        matcher = TextMatcher()
+        matcher = TextMatcher(self.cfg.custom_terms)
         ocr = OCRWorker(self.cfg, matcher, self.state)
         detector = ChangeDetector(self.cfg.change_threshold, self.cfg.change_sample_width, self.cfg.change_max_interval)
         ocr.start()
@@ -487,7 +415,10 @@ class StreamThread(threading.Thread):
                 fmt=PixelFormat.RGB,
                 print_fps=False,
             ) as cam:
-                print(f"[CAM] Virtuelle Kamera aktiv: {cam.device}")
+                print(f"[CAM] Virtuelle Kamera aktiv: {cam.device}, Sicherheitsverzoegerung {self.cfg.safety_delay_ms} ms")
+                delay = FrameDelay(self.cfg.safety_delay_ms / 1000.0)
+                history = BoxHistory()
+                black = np.zeros((capture.height, capture.width, 3), dtype=np.uint8)
                 i = 0
                 frame_count = 0
                 last_stat = time.perf_counter()
@@ -503,8 +434,14 @@ class StreamThread(threading.Thread):
                     if i % self.cfg.ocr_every == 0 and detector.should_submit(frame):
                         ocr.submit(frame)
                     regions = ocr.active(frame)
-                    redact(frame, regions, self.cfg.mode)
-                    cam.send(np.ascontiguousarray(frame))
+                    now = time.perf_counter()
+                    history.add(now, [r.box for r in regions])
+                    due = delay.push(now, frame)
+                    if due is None or self.state.get_curtain():
+                        out = black
+                    else:
+                        out = redact(due[1], history.since(due[0]), self.cfg.mode)
+                    cam.send(np.ascontiguousarray(out))
                     cam.sleep_until_next_frame()
                     i += 1
                     frame_count += 1
@@ -512,7 +449,7 @@ class StreamThread(threading.Thread):
                     elapsed = now - last_stat
                     if elapsed >= 1.0:
                         fps = frame_count / elapsed
-                        self.state.update_stats(fps, ocr.last_total_texts, len(regions))
+                        self.state.update_stats(fps, ocr.last_total_texts, len(regions), ocr.last_detect_ms)
                         if ocr.ready and self.state.status != "fehler":
                             self.state.set_status("aktiv")
                         print(
@@ -536,7 +473,7 @@ class App(ctk.CTk):
     def __init__(self) -> None:
         super().__init__()
         self.title("ScreenRedactor")
-        self.geometry("660x670")
+        self.geometry("660x780")
         self.resizable(False, False)
 
         self.rstate = StreamerState()
@@ -553,6 +490,10 @@ class App(ctk.CTk):
         self.dml_var = ctk.BooleanVar(value=True)
         self.flip_h_var = ctk.BooleanVar(value=False)
         self.flip_v_var = ctk.BooleanVar(value=False)
+        self.curtain_var = ctk.BooleanVar(value=False)
+        self.delay_var = ctk.StringVar(value="400")
+        self.terms_var = ctk.StringVar(value="")
+        self._load_settings()
 
         self._build_ui()
         self.after(400, self._refresh)
@@ -578,6 +519,12 @@ class App(ctk.CTk):
         ctk.CTkEntry(cfg_frame, textvariable=self.lang_var, width=130).grid(row=2, column=3, padx=8, pady=6)
         ctk.CTkCheckBox(cfg_frame, text="GPU-Beschleunigung (DirectML)", variable=self.dml_var).grid(row=3, column=2, columnspan=2, sticky="w", padx=8, pady=6)
 
+        ctk.CTkLabel(cfg_frame, text="Sicherheitsverzoegerung (ms)").grid(row=4, column=0, sticky="w", padx=8, pady=6)
+        ctk.CTkEntry(cfg_frame, textvariable=self.delay_var, width=110).grid(row=4, column=1, padx=8, pady=6)
+        ctk.CTkLabel(cfg_frame, text="Eigene Begriffe").grid(row=5, column=0, sticky="w", padx=8, pady=6)
+        ctk.CTkEntry(cfg_frame, textvariable=self.terms_var, width=380,
+                     placeholder_text="Name, Adresse, ... (mit Komma trennen)").grid(row=5, column=1, columnspan=3, sticky="w", padx=8, pady=6)
+
         flip_frame = ctk.CTkFrame(self)
         flip_frame.pack(fill="x", padx=14, pady=(0, 14))
         ctk.CTkLabel(flip_frame, text="Bildausrichtung:").pack(side="left", padx=(10, 6), pady=10)
@@ -586,6 +533,9 @@ class App(ctk.CTk):
         ).pack(side="left", padx=10, pady=10)
         ctk.CTkSwitch(
             flip_frame, text="Vertikal spiegeln", variable=self.flip_v_var, command=self._on_flip_change
+        ).pack(side="left", padx=10, pady=10)
+        ctk.CTkSwitch(
+            flip_frame, text="Vorhang (alles schwarz)", variable=self.curtain_var, command=self._on_curtain_change
         ).pack(side="left", padx=10, pady=10)
 
         btn_frame = ctk.CTkFrame(self)
@@ -607,6 +557,8 @@ class App(ctk.CTk):
         self.hits_now_label.grid(row=1, column=0, padx=12, pady=8, sticky="w")
         self.hits_total_label = ctk.CTkLabel(stat_frame, text="Gesamt zensiert: 0")
         self.hits_total_label.grid(row=1, column=1, padx=12, pady=8, sticky="w")
+        self.ocr_label = ctk.CTkLabel(stat_frame, text="OCR-Dauer: -")
+        self.ocr_label.grid(row=2, column=0, columnspan=2, padx=12, pady=8, sticky="w")
 
         ctk.CTkLabel(self, text="Zensur-Protokoll").pack(anchor="w", padx=16)
         self.log_box = ctk.CTkTextbox(self, height=230)
@@ -615,6 +567,35 @@ class App(ctk.CTk):
 
     def _on_flip_change(self) -> None:
         self.rstate.set_flip(self.flip_h_var.get(), self.flip_v_var.get())
+
+    def _on_curtain_change(self) -> None:
+        self.rstate.set_curtain(self.curtain_var.get())
+
+    def _fields(self) -> dict:
+        return {
+            "monitor": self.monitor_var, "fps": self.fps_var, "width": self.width_var, "every": self.every_var,
+            "mode": self.mode_var, "model": self.model_var, "lang": self.lang_var, "dml": self.dml_var,
+            "flip_h": self.flip_h_var, "flip_v": self.flip_v_var, "delay": self.delay_var, "terms": self.terms_var,
+        }
+
+    def _load_settings(self) -> None:
+        try:
+            saved = json.loads(SETTINGS.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        for key, var in self._fields().items():
+            if key in saved:
+                try:
+                    var.set(saved[key])
+                except Exception:
+                    pass
+
+    def _save_settings(self) -> None:
+        try:
+            SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+            SETTINGS.write_text(json.dumps({k: v.get() for k, v in self._fields().items()}, indent=2), encoding="utf-8")
+        except OSError as exc:
+            print(f"[CFG] Einstellungen nicht gespeichert: {exc}")
 
     def _start(self) -> None:
         try:
@@ -627,13 +608,18 @@ class App(ctk.CTk):
                 model_tier=self.model_var.get(),
                 mode=self.mode_var.get(),
                 use_dml=self.dml_var.get(),
+                safety_delay_ms=min(2000, max(0, int(self.delay_var.get()))),
+                custom_terms=tuple(t.strip() for t in self.terms_var.get().split(",") if t.strip()),
             )
         except ValueError:
             self.status_label.configure(text="Status: ungueltige Einstellungen", text_color="orange")
             return
 
+        self._save_settings()
         self.rstate = StreamerState()
         self.rstate.set_flip(self.flip_h_var.get(), self.flip_v_var.get())
+        self.rstate.set_curtain(self.curtain_var.get())
+        self.active_delay = cfg.safety_delay_ms
         self.logged_count = 0
         self.log_box.configure(state="normal")
         self.log_box.delete("1.0", "end")
@@ -664,6 +650,12 @@ class App(ctk.CTk):
         self.texts_label.configure(text=f"Erkannte Textfelder: {snap['texts']}")
         self.hits_now_label.configure(text=f"Aktuell zensiert: {snap['hits_now']}")
         self.hits_total_label.configure(text=f"Gesamt zensiert: {snap['hits_total']}")
+        ocr_ms, delay_ms = snap["ocr_ms"], getattr(self, "active_delay", 0)
+        if ocr_ms and ocr_ms > delay_ms:
+            self.ocr_label.configure(text=f"OCR-Dauer: {ocr_ms:.0f} ms, Verzoegerung {delay_ms} ms ist zu kurz: neuer Text kann kurz sichtbar sein",
+                                     text_color="orange")
+        else:
+            self.ocr_label.configure(text=f"OCR-Dauer: {ocr_ms:.0f} ms" if ocr_ms else "OCR-Dauer: -", text_color=("gray10", "gray90"))
 
         log = snap["log"]
         if len(log) > self.logged_count:
