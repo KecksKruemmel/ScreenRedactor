@@ -1,5 +1,7 @@
 # ScreenRedactor
 
+[![Discord](https://img.shields.io/badge/Discord-Support-e0a458?style=flat&logo=discord&logoColor=white)](https://discord.gg/bPB3p9ranD)
+
 **ScreenRedactor** is a real-time screen censorship application designed for streaming software (e.g., OBS Studio) and video conferencing platforms (e.g., Zoom, Discord, Teams). The program captures screen content, detects sensitive information using optical character recognition (OCR), and routes the redacted video stream directly to a virtual camera.
 
 ---
@@ -51,3 +53,9 @@ Language: Python
 Image Processing & "AI"": OpenCV, PyTorch
 
 Packaging: PyInstaller
+
+---
+
+## Support
+
+Questions, bugs or ideas? Join the [Kecks Support Discord](https://discord.gg/bPB3p9ranD). ScreenRedactor has its own forum there, plus update notifications for new versions and private tickets.
