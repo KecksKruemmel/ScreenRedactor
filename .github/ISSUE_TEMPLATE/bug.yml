@@ -1,0 +1,53 @@
+name: 🐛 Bug melden / Report a bug
+description: Etwas funktioniert nicht / Something is broken
+labels:
+- bug
+body:
+- type: textarea
+  id: what
+  attributes:
+    label: Was ist passiert? / What happened?
+  validations:
+    required: true
+- type: textarea
+  id: steps
+  attributes:
+    label: Wie kann ich es nachmachen? / Steps to reproduce
+    placeholder: '1. ...
+
+      2. ...
+
+      3. ...'
+  validations:
+    required: true
+- type: dropdown
+  id: windows
+  attributes:
+    label: Windows
+    options:
+    - Windows 11
+    - Windows 10
+  validations:
+    required: true
+- type: input
+  id: target
+  attributes:
+    label: Wo genutzt? / Used with
+    placeholder: OBS, Discord, Teams, Zoom ...
+  validations:
+    required: true
+- type: textarea
+  id: log
+  attributes:
+    label: Fehlermeldung / Error message
+    description: Vorher Passwörter, Keys und Namen entfernen! / Remove passwords, keys and names first!
+    render: text
+  validations:
+    required: false
+- type: textarea
+  id: media
+  attributes:
+    label: Screenshot oder Video / Screenshot or video
+    description: 'ACHTUNG: Issues sind öffentlich. Nie echte Passwörter oder Keys zeigen. / Issues are public. Never show real passwords or keys.'
+  validations:
+    required: false
