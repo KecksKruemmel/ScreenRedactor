@@ -102,6 +102,10 @@ ScreenRedactor lowers the risk of leaking data on stream – it is not a guarant
 
 **Tech:** Python, OpenCV, RapidOCR (ONNX Runtime / DirectML), mss, pyvirtualcam, CustomTkinter, PyInstaller.
 
+## License
+
+ScreenRedactor is free software under the [GNU General Public License v2](LICENSE), the license of its dependency pyvirtualcam.
+
 ## Support
 
 Questions, bugs or ideas? Join the [Kecks Support Discord](https://discord.gg/bPB3p9ranD). ScreenRedactor has its own forum there, plus update notifications for new versions and private tickets.
