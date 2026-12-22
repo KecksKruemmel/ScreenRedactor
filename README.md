@@ -1,11 +1,20 @@
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/brand/banner-still.webp">
+  <img src="docs/brand/banner.webp" width="100%" alt="ScreenRedactor">
+</picture>
+
 # ScreenRedactor
 
-[![Discord](https://img.shields.io/badge/Discord-Support-e0a458?style=flat&logo=discord&logoColor=white)](https://discord.gg/bPB3p9ranD)
-![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-4c8df6?style=flat)
-![Runs locally](https://img.shields.io/badge/OCR-runs%20locally-3fcf8e?style=flat)
+![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-1fc98a?style=flat-square&labelColor=0c0b10&logoColor=white)
+![Runs locally](https://img.shields.io/badge/OCR-runs%20locally-1fc98a?style=flat-square&labelColor=0c0b10&logoColor=white)
 
 **Stream and share your screen without leaking passwords, tokens or personal data.**
 ScreenRedactor captures your screen, reads it with local text recognition and sends a censored copy to a virtual camera. In OBS, Discord, Teams or Zoom you pick that camera instead of the raw screen.
+
+<p align="center">
+  <a href="https://github.com/KecksKruemmel/ScreenRedactor/archive/refs/heads/main.zip"><img src="docs/brand/dl_mint.webp" height="46" alt="Download"></a>
+  <a href="https://discord.gg/bPB3p9ranD"><img src="docs/brand/discord.webp" height="46" alt="Discord"></a>
+</p>
 
 ## What gets hidden
 
