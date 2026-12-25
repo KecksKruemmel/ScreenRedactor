@@ -1,0 +1,112 @@
+Deutsch|English|Français|Español|Polski|Türkçe
+Dunkel|Dark|Sombre|Oscuro|Ciemny|Koyu
+Hell|Light|Clair|Claro|Jasny|Açık
+Keks|Cookie|Cookie|Galleta|Ciastko|Kurabiye
+Minze|Mint|Menthe|Menta|Mięta|Nane
+Himbeere|Raspberry|Framboise|Frambuesa|Malina|Ahududu
+Aussehen|Appearance|Apparence|Apariencia|Wygląd|Görünüm
+Stil|Style|Style|Estilo|Styl|Stil
+Theme|Theme|Thème|Tema|Motyw|Tema
+Sprache|Language|Langue|Idioma|Język|Dil
+Automatisch|Automatic|Automatique|Automático|Automatycznie|Otomatik
+Automatisch nimmt die Sprache von Windows|Automatic uses your Windows language|Automatique suit la langue de Windows|Automático usa el idioma de Windows|Automatycznie używa języka systemu Windows|Otomatik, Windows dilini kullanır
+Einstellungen|Settings|Paramètres|Ajustes|Ustawienia|Ayarlar
+Minimieren|Minimize|Réduire|Minimizar|Minimalizuj|Simge durumuna küçült
+Schließen|Close|Fermer|Cerrar|Zamknij|Kapat
+Beenden|Quit|Quitter|Salir|Zakończ|Çıkış
+An|On|Activé|Sí|Wł.|Açık
+Aus|Off|Désactivé|No|Wył.|Kapalı
+Ändern|Change|Modifier|Cambiar|Zmień|Değiştir
+Gerät|Device|Appareil|Aparato|Urządzenie|Cihaz
+Silber|Silver|Argent|Plata|Srebro|Gümüş
+Creme|Cream|Crème|Crema|Kremowy|Krem
+Nussbaum|Walnut|Noyer|Nogal|Orzech|Ceviz
+Nachtblau|Night blue|Bleu nuit|Azul noche|Granat|Gece mavisi
+Funkgrün|Radio green|Vert radio|Verde radio|Radiowa zieleń|Telsiz yeşili
+Retro sieht aus wie ein echtes Gerät|Retro looks like a real device|Rétro ressemble à un vrai appareil|Retro parece un aparato de verdad|Retro wygląda jak prawdziwe urządzenie|Retro gerçek bir cihaz gibi görünür
+OBS Virtual Camera fehlt: bitte OBS Studio installieren, es bringt die virtuelle Kamera mit.|OBS Virtual Camera is missing: please install OBS Studio, it includes the virtual camera.|OBS Virtual Camera est absente : installe OBS Studio, qui contient la caméra virtuelle.|Falta OBS Virtual Camera: instala OBS Studio, que incluye la cámara virtual.|Brak OBS Virtual Camera: zainstaluj OBS Studio, zawiera wirtualną kamerę.|OBS Virtual Camera yok: lütfen OBS Studio'yu kur, sanal kamera onunla gelir.
+OBS Virtual Camera ist kaputt: sie zeigt auf eine gelöschte OBS-Installation. Bitte OBS Studio neu installieren, sonst kommt kein Bild in Discord, Teams oder OBS an.|OBS Virtual Camera is broken: it points to a deleted OBS installation. Please reinstall OBS Studio, otherwise Discord, Teams and OBS get no picture.|OBS Virtual Camera est cassée : elle pointe vers une installation d'OBS supprimée. Réinstalle OBS Studio, sinon Discord, Teams et OBS ne reçoivent aucune image.|OBS Virtual Camera está dañada: apunta a una instalación de OBS eliminada. Reinstala OBS Studio; si no, Discord, Teams y OBS no reciben imagen.|OBS Virtual Camera jest uszkodzona: wskazuje na usuniętą instalację OBS. Zainstaluj OBS Studio ponownie, inaczej Discord, Teams i OBS nie dostaną obrazu.|OBS Virtual Camera bozuk: silinmiş bir OBS kurulumunu gösteriyor. OBS Studio'yu yeniden kur, yoksa Discord, Teams ve OBS görüntü alamaz.
+Gehäuse|Case|Boîtier|Carcasa|Obudowa|Kasa
+Monitor|Monitor|Écran|Monitor|Monitor|Monitör
+FPS|FPS|IPS|FPS|FPS|FPS
+OCR max. Breite|OCR max. width|OCR largeur max.|OCR ancho máx.|OCR maks. szerokość|OCR en fazla genişlik
+OCR alle N Frames|OCR every N frames|OCR toutes les N images|OCR cada N fotogramas|OCR co N klatek|OCR her N karede
+Modus|Mode|Mode|Modo|Tryb|Mod
+Modell|Model|Modèle|Modelo|Model|Model
+Lesesprache|Reading language|Langue lue|Idioma de lectura|Język tekstu|Okuma dili
+GPU (DirectML), oft langsamer als CPU|GPU (DirectML), often slower than CPU|GPU (DirectML), souvent plus lent|GPU (DirectML), a menudo más lento|GPU (DirectML), często wolniej niż CPU|GPU (DirectML), çoğu zaman yavaş
+Sicherheitsverzögerung (ms)|Safety delay (ms)|Délai de sécurité (ms)|Retardo de seguridad (ms)|Opóźnienie ochronne (ms)|Güvenlik gecikmesi (ms)
+Eigene Begriffe|Your own terms|Tes propres mots|Tus propios términos|Własne słowa|Kendi kelimelerin
+Name, Adresse, ... (mit Komma trennen)|Name, address, ... (separate with commas)|Nom, adresse, ... (séparés par des virgules)|Nombre, dirección, ... (separados por comas)|Nazwisko, adres, ... (oddziel przecinkami)|Ad, adres, ... (virgülle ayır)
+Bildausrichtung:|Picture:|Image :|Imagen:|Obraz:|Görüntü:
+Horizontal spiegeln|Flip horizontally|Miroir horizontal|Voltear horizontal|Odbij w poziomie|Yatay çevir
+Vertikal spiegeln|Flip vertically|Miroir vertical|Voltear vertical|Odbij w pionie|Dikey çevir
+Vorhang (alles schwarz)|Curtain (all black)|Rideau (tout noir)|Telón (todo negro)|Kurtyna (czarny obraz)|Perde (tamamen siyah)
+Start|Start|Démarrer|Iniciar|Start|Başlat
+Stop|Stop|Arrêter|Parar|Stop|Durdur
+Status|Status|État|Estado|Stan|Durum
+gestoppt|stopped|arrêté|parado|zatrzymano|durduruldu
+aktiv|active|actif|activo|aktywny|etkin
+lädt|loading|chargement|cargando|wczytuje|yükleniyor
+fehler|error|erreur|error|błąd|hata
+Erkannte Textfelder|Text fields found|Textes détectés|Textos detectados|Wykryte pola tekstu|Bulunan metin alanları
+Aktuell zensiert|Hidden now|Masqués maintenant|Ocultos ahora|Teraz ukryte|Şu an gizli
+Gesamt zensiert|Hidden in total|Masqués au total|Ocultos en total|Ukryte łącznie|Toplam gizlenen
+OCR-Dauer|OCR time|Durée OCR|Duración OCR|Czas OCR|OCR süresi
+Zensur-Protokoll|Redaction log|Journal de censure|Registro de censura|Dziennik cenzury|Sansür günlüğü
+Übersicht|Overview|Aperçu|Resumen|Przegląd|Genel bakış
+Zensur|Redaction|Censure|Censura|Cenzura|Sansür
+Erkennung|Detection|Détection|Detección|Wykrywanie|Algılama
+Zeigt deinen Bildschirm als Kamera und schwärzt alles Private|Shows your screen as a camera and blacks out everything private|Montre ton écran comme caméra et masque tout ce qui est privé|Muestra tu pantalla como cámara y tapa todo lo privado|Pokazuje ekran jako kamerę i zakrywa wszystko, co prywatne|Ekranını kamera olarak gösterir ve özel olan her şeyi karartır
+Was verdeckt wird und wie|What gets hidden and how|Ce qui est masqué et comment|Qué se oculta y cómo|Co jest zakrywane i jak|Neyin nasıl gizleneceği
+Änderungen gelten ab dem nächsten Start|Changes apply from the next start|Les changements s'appliquent au prochain démarrage|Los cambios se aplican en el próximo inicio|Zmiany działają od następnego startu|Değişiklikler sonraki başlatmada geçerli olur
+Stil, Sprache und Theme|Style, language and theme|Style, langue et thème|Estilo, idioma y tema|Styl, język i motyw|Stil, dil ve tema
+Bilder/s|Frames/s|Images/s|Imágenes/s|Klatki/s|Kare/sn
+Textfelder|Text fields|Textes|Textos|Pola tekstu|Metinler
+Gerade verdeckt|Hidden now|Masqués|Ocultos ahora|Teraz ukryte|Şu an gizli
+Insgesamt|In total|Au total|En total|Łącznie|Toplam
+Vorhang|Curtain|Rideau|Telón|Kurtyna|Perde
+Alles schwarz, bis du ihn wieder ausschaltest|All black until you switch it off again|Tout noir jusqu'à ce que tu le désactives|Todo negro hasta que lo desactives|Wszystko czarne, dopóki jej nie wyłączysz|Sen kapatana kadar her şey siyah
+Protokoll|Log|Journal|Registro|Dziennik|Günlük
+Verdecken mit|Hide with|Masquer avec|Ocultar con|Zakrywaj przez|Gizleme türü
+Schwarz ist am sichersten|Black is the safest|Le noir est le plus sûr|El negro es lo más seguro|Czarny jest najbezpieczniejszy|En güvenlisi siyah
+Schwarz|Black|Noir|Negro|Czarny|Siyah
+Unschärfe|Blur|Flou|Desenfoque|Rozmycie|Bulanık
+Namen oder Adressen, mit Komma getrennt|Names or addresses, separated by commas|Noms ou adresses, séparés par des virgules|Nombres o direcciones, separados por comas|Nazwiska lub adresy, oddzielone przecinkami|Adlar veya adresler, virgülle ayrılmış
+Sicherheitsverzögerung|Safety delay|Délai de sécurité|Retardo de seguridad|Opóźnienie ochronne|Güvenlik gecikmesi
+Millisekunden, die das Bild wartet, damit nichts durchrutscht|Milliseconds the picture waits so nothing slips through|Millisecondes d'attente de l'image pour que rien ne passe|Milisegundos que espera la imagen para que no se escape nada|Milisekundy opóźnienia obrazu, żeby nic się nie prześlizgnęło|Hiçbir şey kaçmasın diye görüntünün beklediği milisaniye
+1 ist dein erster Bildschirm|1 is your first screen|1 est ton premier écran|1 es tu primera pantalla|1 to twój pierwszy ekran|1 ilk ekranındır
+Bilder pro Sekunde|Frames per second|Images par seconde|Imágenes por segundo|Klatki na sekundę|Saniyedeki kare
+30 reicht für die meisten Streams|30 is enough for most streams|30 suffit pour la plupart des streams|30 basta para la mayoría de los streams|30 wystarcza do większości streamów|Çoğu yayın için 30 yeterli
+Links und rechts tauschen|Swap left and right|Inverser gauche et droite|Cambiar izquierda y derecha|Zamień lewą i prawą stronę|Sol ve sağı değiştir
+Oben und unten tauschen|Swap top and bottom|Inverser haut et bas|Cambiar arriba y abajo|Zamień górę i dół|Üst ve altı değiştir
+Größer liest genauer, braucht aber mehr Leistung|Bigger reads better but needs more power|Plus grand lit mieux mais demande plus de puissance|Más grande lee mejor, pero gasta más recursos|Większy czyta dokładniej, ale bardziej obciąża PC|Büyük olan daha iyi okur ama daha çok güç ister
+Klein|Small|Petit|Pequeño|Mały|Küçük
+Mittel|Medium|Moyen|Mediano|Średni|Orta
+Groß|Large|Grand|Grande|Duży|Büyük
+Kürzel, zum Beispiel de oder en|Short code, for example de or en|Code court, par exemple fr ou en|Código corto, por ejemplo es o en|Skrót, na przykład pl lub en|Kısa kod, örneğin tr veya en
+Lesebreite|Reading width|Largeur de lecture|Ancho de lectura|Szerokość odczytu|Okuma genişliği
+Pixel, auf die das Bild zum Lesen verkleinert wird|Pixels the picture is shrunk to for reading|Pixels auxquels l'image est réduite pour la lecture|Píxeles a los que se reduce la imagen para leerla|Do ilu pikseli zmniejszany jest obraz do odczytu|Okumak için görüntünün küçültüldüğü piksel sayısı
+Lesen alle N Bilder|Read every N frames|Lire toutes les N images|Leer cada N imágenes|Czytaj co N klatek|Her N karede oku
+Höher spart Leistung, niedriger reagiert schneller|Higher saves power, lower reacts faster|Plus haut économise, plus bas réagit plus vite|Más alto ahorra, más bajo reacciona antes|Więcej oszczędza moc, mniej reaguje szybciej|Yüksek güç tasarrufu sağlar, düşük daha hızlı tepki verir
+Grafikkarte nutzen|Use graphics card|Utiliser la carte graphique|Usar la tarjeta gráfica|Użyj karty graficznej|Ekran kartını kullan
+DirectML, oft langsamer als der Prozessor|DirectML, often slower than the processor|DirectML, souvent plus lent que le processeur|DirectML, a menudo más lento que el procesador|DirectML, często wolniej niż procesor|DirectML, çoğu zaman işlemciden yavaş
+Retro ist das Gerät mit Schrauben und Tasten|Retro is the device with screws and keys|Rétro est l'appareil avec vis et touches|Retro es el aparato con tornillos y teclas|Retro to urządzenie ze śrubami i klawiszami|Retro, vidalı ve tuşlu cihazdır
+Sprache der App|App language|Langue de l'appli|Idioma de la app|Język aplikacji|Uygulama dili
+Auto nimmt die Sprache von Windows|Auto uses your Windows language|Auto suit la langue de Windows|Auto usa el idioma de Windows|Auto używa języka Windows|Auto, Windows dilini kullanır
+ungültige Einstellungen|invalid settings|réglages invalides|ajustes no válidos|nieprawidłowe ustawienia|geçersiz ayarlar
+Die Verzögerung von {} ms ist zu kurz, neuer Text kann kurz sichtbar sein|The delay of {} ms is too short, new text may be visible for a moment|Le délai de {} ms est trop court, un nouveau texte peut être visible un instant|El retardo de {} ms es demasiado corto, el texto nuevo puede verse un momento|Opóźnienie {} ms jest za krótkie, nowy tekst może być chwilę widoczny|{} ms gecikme çok kısa, yeni metin kısa süre görünebilir
+Eigener Begriff|Your own term|Ton propre mot|Término propio|Własne słowo|Kendi kelimen
+E-Mail|Email|E-mail|Correo|E-mail|E-posta
+API-Schluessel|API key|Clé API|Clave de API|Klucz API|API anahtarı
+Kartennummer|Card number|Numéro de carte|Número de tarjeta|Numer karty|Kart numarası
+Telefonnummer|Phone number|Numéro de téléphone|Número de teléfono|Numer telefonu|Telefon numarası
+IP-Adresse|IP address|Adresse IP|Dirección IP|Adres IP|IP adresi
+Passwort/Token|Password/token|Mot de passe/jeton|Contraseña/token|Hasło/token|Şifre/token
+Wert zu {}|Value for {}|Valeur de {}|Valor de {}|Wartość dla {}|{} değeri
+Keine Bildschirmaufnahme|No screen capture|Pas de capture d'écran|Sin captura de pantalla|Brak przechwytywania ekranu|Ekran görüntüsü alınamıyor
+OCR-Prozess wurde beendet|The OCR process has ended|Le processus OCR s'est arrêté|El proceso OCR ha terminado|Proces OCR został zakończony|OCR işlemi sonlandı
+OCR-Prozess antwortet nicht|The OCR process does not respond|Le processus OCR ne répond pas|El proceso OCR no responde|Proces OCR nie odpowiada|OCR işlemi yanıt vermiyor
+Nuss|Walnut|Noyer|Nogal|Orzech|Ceviz
+Nacht|Night|Nuit|Noche|Noc|Gece
+Funk|Radio|Radio|Radio|Radio|Telsiz

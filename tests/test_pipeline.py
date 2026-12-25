@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 for name in ("customtkinter", "mss", "pyvirtualcam", "rapidocr"):
     sys.modules.setdefault(name, types.ModuleType(name))
 sys.modules["customtkinter"].CTk = object
+sys.modules["customtkinter"].CTkFrame = object
 sys.modules["mss"].mss = object
 sys.modules["pyvirtualcam"].PixelFormat = SimpleNamespace(RGB="RGB")
 sys.modules["rapidocr"].EngineType = SimpleNamespace(ONNXRUNTIME="onnx")
@@ -174,6 +175,53 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(int(FakeCam.sent[-1][1].sum()), 0, "curtain blacks out everything")
         labels = [label for _, label in state.log]
         self.assertEqual(sorted(labels), sorted(["Passwort/Token", "Wert zu Passwort:", "API-Schluessel"]), "every find is logged once")
+
+    def _stream_black(self, broken):
+        class Worker(app.OCRWorker):
+            def __init__(self, cfg, matcher, state):
+                super().__init__(cfg, matcher, state, backend=broken)
+
+        app.ScreenCapture, app.OCRWorker = FakeCapture, Worker
+        app.pyvirtualcam.Camera = FakeCam
+        FakeCam.sent = []
+        FakeCapture.content = ("label", "value", "other")
+        state = app.StreamerState()
+        t = app.StreamThread(app.Config(fps=50, ocr_every=1, safety_delay_ms=50, change_max_interval=0.2), state)
+        t.start()
+        time.sleep(0.8)
+        t.request_stop()
+        t.join(3)
+        return state, FakeCam.sent
+
+    def test_black_until_first_scan_and_when_ocr_fails(self):
+        class Slow(FakeBackend):
+            def start(self):
+                time.sleep(2)
+                return False
+
+        class NoStart(FakeBackend):
+            def start(self):
+                raise RuntimeError("kaputt")
+
+        class Crash(FakeBackend):
+            def run(self, job):
+                if self.jobs:
+                    raise RuntimeError("kaputt")
+                return super().run(job)
+
+        real = app.OCRWorker
+        try:
+            for broken in (Slow(), NoStart()):
+                app.OCRWorker = real
+                _, sent = self._stream_black(broken)
+                self.assertTrue(sent and not any(f.any() for _, f in sent), type(broken).__name__)
+            FakeCapture.content = ("label", "value", "other")
+            app.OCRWorker = real
+            state, sent = self._stream_black(Crash())
+            self.assertEqual(state.status, "fehler")
+            self.assertFalse(sent[-1][1].any(), "black after a crash")
+        finally:
+            app.OCRWorker = real
 
 
 if __name__ == "__main__":

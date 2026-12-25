@@ -2,9 +2,9 @@
 from PyInstaller.utils.hooks import collect_submodules
 from PyInstaller.utils.hooks import collect_all
 
-datas = []
+datas = [('geraet.png', '.'), ('sprachen.txt', '.')]
 binaries = []
-hiddenimports = []
+hiddenimports = ['ocr_engine', 'redactor_core']
 hiddenimports += collect_submodules('mss')
 hiddenimports += collect_submodules('cv2')
 tmp_ret = collect_all('rapidocr')
@@ -42,7 +42,7 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=True,
-    console=True,
+    console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
