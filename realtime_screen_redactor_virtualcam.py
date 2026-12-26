@@ -6,7 +6,6 @@ import os
 import threading
 import time
 import tkinter as tk
-import tkinter.font as tkfont
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,11 +16,12 @@ import customtkinter as ctk
 import mss
 import numpy as np
 import pyvirtualcam
-from PIL import Image, ImageDraw, ImageTk
+from PIL import Image, ImageTk
 from pyvirtualcam import PixelFormat
 
 import geraet
 import sprache
+import stoff
 import themen
 from ocr_engine import ProcessBackend
 from redactor_core import FULL, Box, BoxHistory, FrameDelay, TextMatcher, combine_plans, find_sensitive, iou, plan_crops
@@ -514,7 +514,7 @@ class RetroPart(tk.Canvas):
 
 class RetroKey(RetroPart):
     def __init__(self, master, text: str, lamp: str, command, look: dict, state: str = "normal") -> None:
-        super().__init__(master, 150, 48, look["plate"])
+        super().__init__(master, 150, 48, look["panel"])
         self.text, self.lamp, self.command, self.look, self.state = text, lamp, command, look, state
         self.hover = False
         self.bind("<Button-1>", lambda e: self.state == "normal" and self.command())
@@ -533,18 +533,23 @@ class RetroKey(RetroPart):
         return super().configure(**kw) if kw else None
 
     def _draw(self) -> None:
-        l, ready = self.look, self.state == "normal"
-        face = geraet.mix(l["key"], l["text"], 0.12) if self.hover and ready else l["key"]
-        self.paint((geraet.key(140, 38, face, down=not ready), (0, 0)), (geraet.lamp(20, self.lamp, 1.0 if ready else 0.0), (14, 14)))
-        f = self.scale_by
-        self.create_text(84 * f, 24 * f, text=geraet.spaced(tr(self.text)), fill=l["text"] if ready else l["muted"], font=("Segoe UI Semibold", round(-12 * f)))
+        l, ready, f = self.look, self.state == "normal", self.scale_by
+        if l["retro"]:
+            face = geraet.mix(l["key"], l["text"], 0.12) if self.hover and ready else l["key"]
+            self.paint((geraet.key(140, 38, face, down=not ready), (0, 0)), (geraet.lamp(20, self.lamp, 1.0 if ready else 0.0), (14, 14)))
+            self.create_text(84 * f, 24 * f, text=geraet.spaced(tr(self.text)), fill=l["text"] if ready else l["muted"], font=("Segoe UI Semibold", round(-12 * f)))
+            return
+        face = l["accent"] if ready and self.text == "Start" else l["key"]
+        ink = stoff.ink(face) if face == l["accent"] else l["text"]
+        self.paint((stoff.key(140, 38, geraet.mix(face, l["text"], 0.12) if self.hover and ready else face, down=not ready), (0, 0)))
+        self.create_text(75 * f, 24 * f, text=tr(self.text), fill=ink if ready else l["muted"], font=("Segoe UI Semibold", round(-14 * f)))
 
 
 class RetroSwitch(ctk.CTkFrame):
     def __init__(self, master, text: str, variable, command, look: dict) -> None:
         super().__init__(master, fg_color="transparent")
-        self.variable, self.command, self.name = variable, command, next(k for k, v in geraet.LOOKS.items() if v[1] == look["plate"])
-        self.part = RetroPart(self, 48, 28, look["plate"])
+        self.variable, self.command, self.look = variable, command, look
+        self.part = RetroPart(self, 48, 28, look["panel"])
         self.part.pack(side="left")
         label = ctk.CTkLabel(self, text=tr(text), text_color=look["text"])
         label.pack(side="left", padx=(6, 0))
@@ -569,66 +574,8 @@ class RetroSwitch(ctk.CTkFrame):
             self.after(16, self._slide)
 
     def _show(self) -> None:
-        self.part.paint((geraet.switch(40, 20, round(self.pos, 2), self.name), (0, 0)))
-
-
-class EasySwitch(RetroPart):
-
-    def __init__(self, master, variable, command, back: str, off: str, on: str) -> None:
-        super().__init__(master, 38, 22, back)
-        self.configure(takefocus=1, cursor="hand2")
-        self.variable, self.command, self.off, self.on = variable, command, off, on
-        self.pos = 1.0 if variable.get() else 0.0
-        self.bind("<Button-1>", self._press)
-        self.bind("<space>", self._press)
-        self.bind("<FocusIn>", lambda e: self._show(True))
-        self.bind("<FocusOut>", lambda e: self._show())
-        trace = variable.trace_add("write", lambda *_: self._slide())
-        self.bind("<Destroy>", lambda e: variable.trace_remove("write", trace))
-        self._show()
-
-    def _press(self, event) -> str:
-        self.variable.set(not self.variable.get())
-        if self.command:
-            self.command()
-        return "break"
-
-    def _slide(self) -> None:
-        if not self.winfo_exists():
-            return
-        goal = 1.0 if self.variable.get() else 0.0
-        self.pos = goal if abs(goal - self.pos) < 0.08 else self.pos + (goal - self.pos) * 0.45
-        self._show()
-        if self.pos != goal:
-            self.after(16, self._slide)
-
-    def _show(self, focus: bool = False) -> None:
-        img = Image.new("RGBA", (152, 88), (0, 0, 0, 0))
-        d = ImageDraw.Draw(img)
-        if focus:
-            d.rounded_rectangle([0, 0, 151, 87], 44, outline=self.on, width=4)
-        d.rounded_rectangle([6, 6, 145, 81], 38, fill=geraet.mix(self.off, self.on, self.pos))
-        x = 18 + self.pos * 64
-        d.ellipse([x, 18, x + 51, 69], fill="#ffffff")
-        self.paint((img.resize(self.size, Image.Resampling.LANCZOS), (0, 0)))
-
-
-def theme_picture(values: tuple, scale: int = 3) -> Image.Image:
-    _, plate, key, text, muted, accent, well, _ = values
-    img = Image.new("RGBA", (132 * scale, 64 * scale), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-
-    def box(x0, y0, x1, y1, radius, color):
-        d.rounded_rectangle([x0 * scale, y0 * scale, x1 * scale - 1, y1 * scale - 1], radius=radius * scale, fill=color)
-    box(0, 0, 132, 64, 6, well)
-    box(36, 0, 132, 64, 6, plate)
-    for i, length in enumerate((19, 14, 19)):
-        box(8, 12 + i * 8, 8 + length, 15 + i * 8, 1, text if i == 0 else muted)
-    box(44, 8, 124, 56, 4, key)
-    box(51, 15, 84, 18, 1, text)
-    box(51, 22, 72, 25, 1, muted)
-    box(98, 41, 117, 49, 3, accent)
-    return img
+        l, pos = self.look, round(self.pos, 2)
+        self.part.paint((geraet.switch(40, 20, pos, l["retro"]) if l["retro"] else stoff.switch(40, 20, pos, (l["plate"], l["accent"])), (0, 0)))
 
 
 def spoken(label: str) -> str:
@@ -663,7 +610,6 @@ class App(ctk.CTk):
         self.case_var = ctk.StringVar(value="geraet")
         self.theme_var = ctk.StringVar(value="dunkel")
         self.ui_var = ctk.StringVar(value="auto")
-        self.page = "start"
         self._load_settings()
 
         self._build_ui()
@@ -671,47 +617,52 @@ class App(ctk.CTk):
         self.after(400, self._refresh)
 
     def _use_style(self) -> None:
-        self.look = geraet.look(self.case_var.get()) if self.style_var.get() == "retro" else None
-        self.box, self.field, self.menu, self.words, self.tick = {}, {}, {}, {}, {}
-        if not self.look:
-            return
-        ctk.set_appearance_mode("dark" if self.look["dark"] else "light")
-        self.after(60, self._plain_title)
-        l = self.look
-        steel = geraet.mix(l["plate"], "#ffffff" if l["dark"] else "#000000", 0.28)
+        retro = self.case_var.get() if self.style_var.get() == "retro" else ""
+        l = self.look = geraet.look(retro) if retro else stoff.look(self.theme_var.get())
+        dark = l["dark"]
+        steel = geraet.mix(l["plate"], "#ffffff" if dark else "#000000", 0.28)
+        l["retro"], l["ink"] = retro, "#1e130c" if retro else stoff.ink(l["accent"])
+        l["panel"] = l["plate"] if retro else geraet.mix(l["plate"], l["key"], 0.6)
+        l["hole"] = l["well"] if retro else stoff.deep(l["plate"], l["key"])
+        l["print"], l["faint"] = ("#ece9e4", "#96959c") if retro else (l["text"], l["muted"])
+        l["shown"] = "#ffb891" if retro and not dark else l["accent"]
+        l["good"], l["warn"], l["bad"] = ("#33cc66", "#e6b800", "#e63946") if retro else ("#6fcf87", "#f0b44c", "#ff6b57") if dark else ("#1f7a3a", "#8a5a00", "#b3261a")
+        ctk.set_appearance_mode("dark" if dark else "light")
+        self.after(60, self._plain_title if retro else self._tint_title)
         self.configure(fg_color=l["plate"])
-        self.box = {"fg_color": l["plate"], "border_width": 1, "border_color": geraet.mix(l["plate"], "#ffffff" if l["dark"] else "#000000", 0.14), "corner_radius": 8}
-        self.field = {"fg_color": l["well"], "border_color": steel, "border_width": 2, "text_color": "#ece9e4"}
+        self.box = {"fg_color": l["panel"], "border_width": 1, "border_color": geraet.mix(l["plate"], "#ffffff" if dark else "#000000", 0.14) if retro else stoff.edge(l["key"]), "corner_radius": 8 if retro else 10}
+        self.field = {"fg_color": l["hole"], "border_color": steel, "border_width": 2 if retro else 1, "text_color": l["print"]}
         self.menu = {"fg_color": l["key"], "button_color": l["key"], "button_hover_color": geraet.mix(l["key"], l["text"], 0.15), "text_color": l["text"],
                      "dropdown_fg_color": l["key"], "dropdown_text_color": l["text"], "dropdown_hover_color": geraet.mix(l["key"], l["text"], 0.15)}
         self.words = {"text_color": l["text"]}
-        self.tick = {"fg_color": l["accent"], "hover_color": l["accent"], "checkmark_color": "#1e130c", "border_color": steel, "text_color": l["text"]}
+        self.tick = {"fg_color": l["accent"], "hover_color": l["accent"], "checkmark_color": l["ink"], "border_color": steel, "text_color": l["text"]}
 
     def _switch(self, master, text: str, variable, command):
         return RetroSwitch(master, text, variable, command, self.look)
 
     def _style_row(self) -> None:
         names = {"normal": "Normal", "retro": "Retro"}
-        cases = {tr(values[0]): key for key, values in geraet.LOOKS.items()}
         l = self.look
+        cases = {tr(values[0]): key for key, values in (geraet.LOOKS if l["retro"] else themen.THEMES).items()}
         row = ctk.CTkFrame(self, fg_color="transparent")
         row.pack(fill="x", padx=32, pady=(12, 0))
         ctk.CTkLabel(row, text=tr("Stil"), **self.words).pack(side="left", padx=(0, 10))
         choice = ctk.CTkSegmentedButton(row, values=list(names.values()), command=lambda name: self._restyle(self.style_var, name.lower()),
-                                        fg_color=l["well"], selected_color=l["accent"], selected_hover_color=l["accent"], unselected_color=l["well"],
-                                        unselected_hover_color=geraet.mix(l["well"], "#ffffff", 0.12), text_color="#96959c")
-        choice.set("Retro")
+                                        fg_color=l["hole"], selected_color=l["accent"], selected_hover_color=l["accent"], unselected_color=l["hole"],
+                                        unselected_hover_color=geraet.mix(l["hole"], l["print"], 0.12), text_color=l["faint"])
+        chosen = names[self.style_var.get()]
+        choice.set(chosen)
         choice.pack(side="left")
-        choice._buttons_dict["Retro"].configure(text_color="#1e130c")
+        choice._buttons_dict[chosen].configure(text_color=l["ink"])
         codes = {name: key for key, name in sprache.CHOICES}
         tongue = ctk.CTkOptionMenu(row, values=list(codes), width=76, command=lambda name: self._restyle(self.ui_var, codes[name]), **self.menu)
         tongue.set(next(name for name, key in codes.items() if key == self.ui_var.get()))
         ctk.CTkLabel(row, text=tr("Sprache der App"), **self.words).pack(side="left", padx=(18, 10))
         tongue.pack(side="left")
-        case = ctk.CTkOptionMenu(row, values=list(cases), width=110, command=lambda name: self._restyle(self.case_var, cases[name]), **self.menu)
+        case = ctk.CTkOptionMenu(row, values=list(cases), width=110, command=lambda name: self._restyle(self.case_var if l["retro"] else self.theme_var, cases[name]), **self.menu)
         case.set(tr(l["name"]))
         case.pack(side="right")
-        ctk.CTkLabel(row, text=tr("Gehäuse"), **self.words).pack(side="right", padx=(0, 10))
+        ctk.CTkLabel(row, text=tr("Gehäuse" if l["retro"] else "Theme"), **self.words).pack(side="right", padx=(0, 10))
 
     def _restyle(self, variable, value: str) -> None:
         variable.set(value)
@@ -733,15 +684,12 @@ class App(ctk.CTk):
     def _build_ui(self) -> None:
         sprache.set(self.ui_var.get())
         self._use_style()
-        self.geometry("660x880" if self.look else "900x660")
-        if not self.look:
-            self._build_easy()
-            return
+        self.geometry("660x880")
         self._style_row()
         problem = obs_vcam_problem()
         if problem:
             print(f"[CAM] WARNUNG: {problem}")
-            ctk.CTkLabel(self, text=tr(problem), text_color="orange" if self.look["dark"] else "#9a3b00", wraplength=620, justify="left").pack(fill="x", padx=16, pady=(12, 0))
+            ctk.CTkLabel(self, text=tr(problem), text_color=self.look["warn"] if not self.look["retro"] else "orange" if self.look["dark"] else "#9a3b00", wraplength=620, justify="left").pack(fill="x", padx=16, pady=(12, 0))
         cfg_frame = ctk.CTkFrame(self, **self.box)
         cfg_frame.pack(fill="x", padx=14, pady=14)
 
@@ -784,8 +732,8 @@ class App(ctk.CTk):
         self.status_label = ctk.CTkLabel(btn_frame, text=f"{tr('Status')}: {tr('gestoppt')}", text_color=self.look["muted"])
         self.status_label.pack(side="left", padx=16)
 
-        shown = {"text_color": self.look["accent"] if self.look["dark"] else "#ffb891"}
-        stat_frame = ctk.CTkFrame(self, **{**self.box, "fg_color": self.look["well"], "border_width": 2, "border_color": self.field["border_color"]})
+        shown = {"text_color": self.look["shown"]}
+        stat_frame = ctk.CTkFrame(self, **{**self.box, "fg_color": self.look["hole"], "border_width": self.field["border_width"], "border_color": self.field["border_color"]})
         stat_frame.pack(fill="x", padx=14, pady=(0, 14))
         self.fps_label = ctk.CTkLabel(stat_frame, text=tr("FPS") + ": -", **shown)
         self.fps_label.grid(row=0, column=0, padx=12, pady=8, sticky="w")
@@ -798,56 +746,15 @@ class App(ctk.CTk):
         self.ocr_label = ctk.CTkLabel(stat_frame, text=tr("OCR-Dauer") + ": -", **shown)
         self.ocr_label.grid(row=2, column=0, columnspan=2, padx=12, pady=8, sticky="w")
 
-        ctk.CTkLabel(self, text=geraet.spaced(tr("Zensur-Protokoll")), **self.words).pack(anchor="w", padx=16)
+        ctk.CTkLabel(self, text=geraet.spaced(tr("Zensur-Protokoll")) if self.look["retro"] else tr("Zensur-Protokoll"), **self.words).pack(anchor="w", padx=16)
         self.log_box = ctk.CTkTextbox(self, height=230, **self.field)
         self.log_box.pack(fill="both", expand=True, padx=14, pady=(6, 28))
         self.log_box.configure(state="disabled")
-        for x, y, corner in ((0, 0, "nw"), (1, 0, "ne"), (0, 1, "sw"), (1, 1, "se")):
+        for x, y, corner in ((0, 0, "nw"), (1, 0, "ne"), (0, 1, "sw"), (1, 1, "se")) if self.look["retro"] else ():
             screw = RetroPart(self, 20, 20, self.look["plate"])
             screw.paint((geraet.screw(20), (0, 0)))
             tk.Misc.tkraise(screw)
             screw.place(relx=x, rely=y, x=5 - 10 * x, y=5 - 10 * y, anchor=corner)
-
-    def _build_easy(self) -> None:
-        values = themen.THEMES.get(self.theme_var.get()) or themen.THEMES["dunkel"]
-        _, self.plate, self.card, self.text, self.muted, self.accent, self.well, dark = values
-        ctk.set_appearance_mode("dark" if dark else "light")
-        mix = geraet.mix
-        self.line, self.soft = mix(self.card, self.text, 0.09), mix(self.card, self.text, 0.08)
-        r, g, b = geraet.rgb(self.accent)
-        self.ink = "#1e130c" if 0.3 * r + 0.59 * g + 0.11 * b > 130 else "#ffffff"
-        self.good, self.bad, self.warn = ("#6fcf87", "#ff6b57", "#f0b44c") if dark else ("#1f7a3a", "#b3261a", "#8a5a00")
-        have = set(tkfont.families())
-        self.face = "Segoe UI Variable Text" if "Segoe UI Variable Text" in have else "Segoe UI"
-        self.signs = "Segoe Fluent Icons" if "Segoe Fluent Icons" in have else "Segoe MDL2 Assets"
-        self.configure(fg_color=self.well)
-        self.after(60, self._tint_title)
-
-        side = ctk.CTkFrame(self, fg_color=self.well, width=196, corner_radius=0)
-        side.pack(side="left", fill="y")
-        side.pack_propagate(False)
-        self._words(side, "ScreenRedactor", 15, self.text, True).pack(anchor="w", padx=20, pady=(18, 16))
-        self.navs, self.pages = {}, {}
-        for key, sign, name in (("start", "\ue80f", "Übersicht"), ("zensur", "\ue72e", "Zensur"), ("erkennung", "\ue721", "Erkennung"), ("aussehen", "\ue771", "Aussehen")):
-            self.navs[key] = self._nav(side, sign, name, lambda k=key: self._open(k))
-        self.status_label = self._words(side, "gestoppt", 12, self.muted)
-        self.status_label.configure(wraplength=164, justify="left")
-        self.status_label.pack(side="bottom", anchor="w", padx=20, pady=(0, 18))
-        self._words(side, "Status", 12, self.muted).pack(side="bottom", anchor="w", padx=20)
-
-        sheet = ctk.CTkFrame(self, fg_color=self.plate, corner_radius=11, border_width=1, border_color=mix(self.plate, self.text, 0.08))
-        sheet.pack(side="left", fill="both", expand=True, padx=(0, 8), pady=8)
-        for key, title, sub, build in (
-            ("start", "Übersicht", "Zeigt deinen Bildschirm als Kamera und schwärzt alles Private", self._page_start),
-            ("zensur", "Zensur", "Was verdeckt wird und wie", self._page_censor),
-            ("erkennung", "Erkennung", "Änderungen gelten ab dem nächsten Start", self._page_detect),
-            ("aussehen", "Aussehen", "Stil, Sprache und Theme", self._page_look),
-        ):
-            page = self.pages[key] = ctk.CTkFrame(sheet, fg_color="transparent")
-            self._words(page, title, 20, self.text, True).pack(anchor="w")
-            self._words(page, sub, 12, self.muted).pack(anchor="w", pady=(0, 12))
-            build(page)
-        self._open(self.page)
 
     def _plain_title(self) -> None:
         try:
@@ -860,156 +767,18 @@ class App(ctk.CTk):
             pass
 
     def _tint_title(self) -> None:
-        if self.look:
+        l = self.look
+        if l["retro"]:
             return
         try:
             import ctypes
 
             hwnd = ctypes.windll.user32.GetAncestor(self.winfo_id(), 2)
-            for part, color in ((35, self.well), (36, self.text), (34, self.line)):
+            for part, color in ((35, l["plate"]), (36, l["text"]), (34, stoff.edge(l["key"]))):
                 r, g, b = geraet.rgb(color)
                 ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, part, ctypes.byref(ctypes.c_int(r | g << 8 | b << 16)), 4)
         except (AttributeError, OSError):
             pass
-
-    def _words(self, master, text: str, size: int, color: str, strong: bool = False):
-        return ctk.CTkLabel(master, text=tr(text), text_color=color, height=size + 9, font=ctk.CTkFont(self.face, size, "bold" if strong else "normal"))
-
-    def _nav(self, side, sign: str, name: str, command):
-        row = ctk.CTkFrame(side, fg_color="transparent", corner_radius=7, height=34, width=176, cursor="hand2")
-        row.pack(padx=10, pady=(0, 2))
-        row.pack_propagate(False)
-        icon = ctk.CTkLabel(row, text=sign, width=34, font=ctk.CTkFont(self.signs, 15), text_color=self.muted)
-        icon.pack(side="left", padx=(3, 1))
-        label = self._words(row, name, 13, self.muted)
-        label.pack(side="left")
-        for item in (row, icon, label):
-            item.bind("<Button-1>", lambda e: command())
-        return row, icon, label
-
-    def _open(self, key: str) -> None:
-        self.page = key
-        for name, page in self.pages.items():
-            row, icon, label = self.navs[name]
-            on = name == key
-            row.configure(fg_color=geraet.mix(self.well, self.text, 0.09) if on else "transparent")
-            for part in (icon, label):
-                part.configure(text_color=self.text if on else self.muted)
-            label.configure(font=ctk.CTkFont(self.face, 13, "bold" if on else "normal"))
-            if on:
-                page.pack(fill="both", expand=True, padx=22, pady=16)
-            else:
-                page.pack_forget()
-
-    def _card(self, page, **pack):
-        card = ctk.CTkFrame(page, fg_color=self.card, corner_radius=10, border_width=1, border_color=self.line)
-        card.pack(fill="x", **pack)
-        return card
-
-    def _line(self, card, title: str, sub: str):
-        if card.pack_slaves():
-            tk.Frame(card, height=1, bg=self.line).pack(fill="x", padx=14)
-        row = ctk.CTkFrame(card, fg_color="transparent", height=52)
-        row.pack(fill="x", padx=16, pady=2)
-        row.pack_propagate(False)
-        words = ctk.CTkFrame(row, fg_color="transparent")
-        words.pack(side="left")
-        self._words(words, title, 13, self.text).pack(anchor="w")
-        self._words(words, sub, 12, self.muted).pack(anchor="w")
-        return row
-
-    def _entry(self, row, variable, width: int = 84, **kw) -> None:
-        ctk.CTkEntry(row, textvariable=variable, width=width, height=30, corner_radius=6, border_width=1, fg_color=self.well, border_color=geraet.mix(self.card, self.text, 0.2),
-                     text_color=self.text, font=ctk.CTkFont(self.face, 13), **kw).pack(side="right")
-
-    def _choice(self, row, names: dict, value: str, command) -> None:
-        names = {key: tr(name) for key, name in names.items()}
-        seg = ctk.CTkSegmentedButton(row, values=list(names.values()), height=30, corner_radius=6, border_width=2, fg_color=self.well, unselected_color=self.well, unselected_hover_color=self.soft,
-                                     selected_color=geraet.mix(self.card, self.text, 0.14), selected_hover_color=geraet.mix(self.card, self.text, 0.14), text_color=self.text,
-                                     font=ctk.CTkFont(self.face, 13), command=lambda name: command(next(k for k, v in names.items() if v == name)))
-        seg.set(names.get(value, ""))
-        seg.pack(side="right")
-
-    def _flip(self, row, variable, command=None) -> None:
-        EasySwitch(row, variable, command, self.card, geraet.mix(self.card, self.text, 0.3), self.accent).pack(side="right")
-
-    def _page_start(self, page) -> None:
-        problem = obs_vcam_problem()
-        if problem:
-            print(f"[CAM] WARNUNG: {problem}")
-            note = self._card(page, pady=(0, 12))
-            text = self._words(note, problem, 12, self.warn)
-            text.configure(wraplength=590, justify="left")
-            text.pack(anchor="w", padx=16, pady=10)
-        bar = ctk.CTkFrame(page, fg_color="transparent")
-        bar.pack(fill="x", pady=(0, 12))
-        font = ctk.CTkFont(self.face, 14, "bold")
-        self.start_btn = ctk.CTkButton(bar, text=tr("Start"), command=self._start, width=150, height=38, corner_radius=8, font=font, fg_color=self.accent,
-                                       hover_color=geraet.mix(self.accent, self.text, 0.15), text_color=self.ink, text_color_disabled=geraet.mix(self.accent, self.ink, 0.55))
-        self.stop_btn = ctk.CTkButton(bar, text=tr("Stop"), command=self._stop, state="disabled", width=110, height=38, corner_radius=8, font=font, fg_color=self.card, border_width=1,
-                                      border_color=self.line, hover_color=self.soft, text_color=self.text, text_color_disabled=self.muted)
-        self.start_btn.pack(side="left")
-        self.stop_btn.pack(side="left", padx=10)
-
-        stats = ctk.CTkFrame(page, fg_color="transparent")
-        stats.pack(fill="x", pady=(0, 12))
-        self.stats = stats
-        made = []
-        for i, name in enumerate(("Bilder/s", "Textfelder", "Gerade verdeckt", "Insgesamt", "Erkennung")):
-            stats.grid_columnconfigure(i, weight=1, uniform="stat")
-            tile = ctk.CTkFrame(stats, fg_color=self.card, corner_radius=10, border_width=1, border_color=self.line)
-            tile.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 5, 0 if i == 4 else 5))
-            self._words(tile, name, 12, self.muted).pack(anchor="w", padx=14, pady=(10, 0))
-            made.append(self._words(tile, "-", 18, self.text, True))
-            made[-1].pack(anchor="w", padx=14, pady=(0, 9))
-        self.fps_label, self.texts_label, self.hits_now_label, self.hits_total_label, self.ocr_label = made
-        self.slow_label = self._words(page, "", 12, self.warn)
-
-        card = self._card(page, pady=(0, 12))
-        self._flip(self._line(card, "Vorhang", "Alles schwarz, bis du ihn wieder ausschaltest"), self.curtain_var, self._on_curtain_change)
-        self._words(page, "Protokoll", 13, self.text, True).pack(anchor="w", pady=(0, 6))
-        self.log_box = ctk.CTkTextbox(page, corner_radius=10, border_width=1, border_color=self.line, fg_color=self.card, text_color=self.text, font=ctk.CTkFont(self.face, 13))
-        self.log_box.pack(fill="both", expand=True)
-        self.log_box.configure(state="disabled")
-
-    def _page_censor(self, page) -> None:
-        card = self._card(page, pady=(0, 14))
-        self._choice(self._line(card, "Verdecken mit", "Schwarz ist am sichersten"), {"black": "Schwarz", "blur": "Unschärfe"}, self.mode_var.get(), self.mode_var.set)
-        self._entry(self._line(card, "Eigene Begriffe", "Namen oder Adressen, mit Komma getrennt"), self.terms_var, 290)
-        self._entry(self._line(card, "Sicherheitsverzögerung", "Millisekunden, die das Bild wartet, damit nichts durchrutscht"), self.delay_var)
-        card = self._card(page)
-        self._entry(self._line(card, "Monitor", "1 ist dein erster Bildschirm"), self.monitor_var)
-        self._entry(self._line(card, "Bilder pro Sekunde", "30 reicht für die meisten Streams"), self.fps_var)
-        self._flip(self._line(card, "Horizontal spiegeln", "Links und rechts tauschen"), self.flip_h_var, self._on_flip_change)
-        self._flip(self._line(card, "Vertikal spiegeln", "Oben und unten tauschen"), self.flip_v_var, self._on_flip_change)
-
-    def _page_detect(self, page) -> None:
-        card = self._card(page)
-        self._choice(self._line(card, "Modell", "Größer liest genauer, braucht aber mehr Leistung"), {"tiny": "Klein", "small": "Mittel", "medium": "Groß"}, self.model_var.get(), self.model_var.set)
-        self._entry(self._line(card, "Lesesprache", "Kürzel, zum Beispiel de oder en"), self.lang_var)
-        self._entry(self._line(card, "Lesebreite", "Pixel, auf die das Bild zum Lesen verkleinert wird"), self.width_var)
-        self._entry(self._line(card, "Lesen alle N Bilder", "Höher spart Leistung, niedriger reagiert schneller"), self.every_var)
-        self._flip(self._line(card, "Grafikkarte nutzen", "DirectML, oft langsamer als der Prozessor"), self.dml_var)
-
-    def _page_look(self, page) -> None:
-        card = self._card(page, pady=(0, 14))
-        self._choice(self._line(card, "Stil", "Retro ist das Gerät mit Schrauben und Tasten"), {"normal": "Normal", "retro": "Retro"}, "normal", lambda v: self._restyle(self.style_var, v))
-        self._choice(self._line(card, "Sprache der App", "Auto nimmt die Sprache von Windows"), dict(sprache.CHOICES), self.ui_var.get(), lambda v: self._restyle(self.ui_var, v))
-        self._words(page, "Theme", 13, self.text, True).pack(anchor="w", pady=(0, 6))
-        grid = ctk.CTkFrame(page, fg_color="transparent")
-        grid.pack(anchor="w")
-        for i, (key, values) in enumerate(themen.THEMES.items()):
-            on = values[1:7] == (self.plate, self.card, self.text, self.muted, self.accent, self.well)
-            tile = ctk.CTkFrame(grid, fg_color="transparent", cursor="hand2")
-            tile.grid(row=i // 4, column=i % 4, padx=(0, 14 if i % 4 < 3 else 0), pady=(0, 10))
-            frame = ctk.CTkFrame(tile, corner_radius=9, border_width=2 if on else 1, border_color=self.accent if on else geraet.mix(self.plate, self.text, 0.2), fg_color=values[6])
-            frame.pack()
-            picture = ctk.CTkLabel(frame, text="", image=ctk.CTkImage(theme_picture(values), size=(132, 64)))
-            picture.pack(padx=4, pady=4)
-            name = self._words(tile, values[0], 12, self.text if on else self.muted, on)
-            name.pack(anchor="w", padx=3)
-            for item in (tile, frame, picture, name):
-                item.bind("<Button-1>", lambda e, k=key: self._restyle(self.theme_var, k))
 
     def _on_flip_change(self) -> None:
         self.rstate.set_flip(self.flip_h_var.get(), self.flip_v_var.get())
@@ -1087,33 +856,20 @@ class App(ctk.CTk):
 
     def _refresh(self) -> None:
         snap = self.rstate.snapshot()
-        easy = not self.look
-        idle = self.muted if easy else self.look["muted"]
-        colors = {"aktiv": self.good, "laedt": self.warn, "fehler": self.bad} if easy else {"aktiv": "#33cc66", "laedt": "#e6b800", "fehler": "#e63946"}
-        text = tr({"laedt": "lädt"}.get(snap["status"], snap["status"]))
-        if not easy:
-            text = f"{tr('Status')}: {text}"
+        l = self.look
+        text = f"{tr('Status')}: {tr({'laedt': 'lädt'}.get(snap['status'], snap['status']))}"
         if snap["error"]:
             text += f" ({tr(snap['error'])})"
-        self.status_label.configure(text=text, text_color=colors.get(snap["status"], idle))
+        self.status_label.configure(text=text, text_color={"aktiv": l["good"], "laedt": l["warn"], "fehler": l["bad"]}.get(snap["status"], l["muted"]))
         for label, name, value in ((self.fps_label, "FPS", f"{snap['fps']:.1f}"), (self.texts_label, "Erkannte Textfelder", snap["texts"]),
                                    (self.hits_now_label, "Aktuell zensiert", snap["hits_now"]), (self.hits_total_label, "Gesamt zensiert", snap["hits_total"])):
-            label.configure(text=str(value) if easy else f"{tr(name)}: {value}")
+            label.configure(text=f"{tr(name)}: {value}")
         ocr_ms, delay_ms = snap["ocr_ms"], getattr(self, "active_delay", 0)
         slow = bool(ocr_ms and ocr_ms > delay_ms)
-        shown = f"{ocr_ms:.0f} ms" if ocr_ms else "-"
-        slow_text = tr("Die Verzögerung von {} ms ist zu kurz, neuer Text kann kurz sichtbar sein").format(delay_ms)
-        if easy:
-            self.ocr_label.configure(text=shown, text_color=self.warn if slow else self.text)
-            self.slow_label.configure(text=slow_text if slow else "")
-            if slow and not self.slow_label.winfo_manager():
-                self.slow_label.pack(anchor="w", pady=(0, 8), after=self.stats)
-            elif not slow and self.slow_label.winfo_manager():
-                self.slow_label.pack_forget()
-        elif slow:
-            self.ocr_label.configure(text=f"{tr('OCR-Dauer')}: {shown}. {slow_text}", text_color="orange")
-        else:
-            self.ocr_label.configure(text=f"{tr('OCR-Dauer')}: {shown}", text_color=self.look["accent"] if self.look["dark"] else "#ffb891")
+        shown = f"{tr('OCR-Dauer')}: " + (f"{ocr_ms:.0f} ms" if ocr_ms else "-")
+        if slow:
+            shown += ". " + tr("Die Verzögerung von {} ms ist zu kurz, neuer Text kann kurz sichtbar sein").format(delay_ms)
+        self.ocr_label.configure(text=shown, text_color=("orange" if l["retro"] else l["warn"]) if slow else l["shown"])
 
         log = snap["log"]
         if len(log) > self.logged_count:

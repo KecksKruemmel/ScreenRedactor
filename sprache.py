@@ -1,3 +1,4 @@
+"""Übersetzungen: der deutsche Text ist der Schlüssel, die Tabelle liegt in sprachen.txt."""
 import ctypes
 import os
 

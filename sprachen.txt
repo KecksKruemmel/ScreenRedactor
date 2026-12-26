@@ -54,46 +54,13 @@ Aktuell zensiert|Hidden now|Masqués maintenant|Ocultos ahora|Teraz ukryte|Şu a
 Gesamt zensiert|Hidden in total|Masqués au total|Ocultos en total|Ukryte łącznie|Toplam gizlenen
 OCR-Dauer|OCR time|Durée OCR|Duración OCR|Czas OCR|OCR süresi
 Zensur-Protokoll|Redaction log|Journal de censure|Registro de censura|Dziennik cenzury|Sansür günlüğü
-Übersicht|Overview|Aperçu|Resumen|Przegląd|Genel bakış
 Zensur|Redaction|Censure|Censura|Cenzura|Sansür
 Erkennung|Detection|Détection|Detección|Wykrywanie|Algılama
-Zeigt deinen Bildschirm als Kamera und schwärzt alles Private|Shows your screen as a camera and blacks out everything private|Montre ton écran comme caméra et masque tout ce qui est privé|Muestra tu pantalla como cámara y tapa todo lo privado|Pokazuje ekran jako kamerę i zakrywa wszystko, co prywatne|Ekranını kamera olarak gösterir ve özel olan her şeyi karartır
-Was verdeckt wird und wie|What gets hidden and how|Ce qui est masqué et comment|Qué se oculta y cómo|Co jest zakrywane i jak|Neyin nasıl gizleneceği
-Änderungen gelten ab dem nächsten Start|Changes apply from the next start|Les changements s'appliquent au prochain démarrage|Los cambios se aplican en el próximo inicio|Zmiany działają od następnego startu|Değişiklikler sonraki başlatmada geçerli olur
-Stil, Sprache und Theme|Style, language and theme|Style, langue et thème|Estilo, idioma y tema|Styl, język i motyw|Stil, dil ve tema
-Bilder/s|Frames/s|Images/s|Imágenes/s|Klatki/s|Kare/sn
 Textfelder|Text fields|Textes|Textos|Pola tekstu|Metinler
-Gerade verdeckt|Hidden now|Masqués|Ocultos ahora|Teraz ukryte|Şu an gizli
-Insgesamt|In total|Au total|En total|Łącznie|Toplam
 Vorhang|Curtain|Rideau|Telón|Kurtyna|Perde
-Alles schwarz, bis du ihn wieder ausschaltest|All black until you switch it off again|Tout noir jusqu'à ce que tu le désactives|Todo negro hasta que lo desactives|Wszystko czarne, dopóki jej nie wyłączysz|Sen kapatana kadar her şey siyah
 Protokoll|Log|Journal|Registro|Dziennik|Günlük
-Verdecken mit|Hide with|Masquer avec|Ocultar con|Zakrywaj przez|Gizleme türü
-Schwarz ist am sichersten|Black is the safest|Le noir est le plus sûr|El negro es lo más seguro|Czarny jest najbezpieczniejszy|En güvenlisi siyah
-Schwarz|Black|Noir|Negro|Czarny|Siyah
-Unschärfe|Blur|Flou|Desenfoque|Rozmycie|Bulanık
-Namen oder Adressen, mit Komma getrennt|Names or addresses, separated by commas|Noms ou adresses, séparés par des virgules|Nombres o direcciones, separados por comas|Nazwiska lub adresy, oddzielone przecinkami|Adlar veya adresler, virgülle ayrılmış
 Sicherheitsverzögerung|Safety delay|Délai de sécurité|Retardo de seguridad|Opóźnienie ochronne|Güvenlik gecikmesi
-Millisekunden, die das Bild wartet, damit nichts durchrutscht|Milliseconds the picture waits so nothing slips through|Millisecondes d'attente de l'image pour que rien ne passe|Milisegundos que espera la imagen para que no se escape nada|Milisekundy opóźnienia obrazu, żeby nic się nie prześlizgnęło|Hiçbir şey kaçmasın diye görüntünün beklediği milisaniye
-1 ist dein erster Bildschirm|1 is your first screen|1 est ton premier écran|1 es tu primera pantalla|1 to twój pierwszy ekran|1 ilk ekranındır
-Bilder pro Sekunde|Frames per second|Images par seconde|Imágenes por segundo|Klatki na sekundę|Saniyedeki kare
-30 reicht für die meisten Streams|30 is enough for most streams|30 suffit pour la plupart des streams|30 basta para la mayoría de los streams|30 wystarcza do większości streamów|Çoğu yayın için 30 yeterli
-Links und rechts tauschen|Swap left and right|Inverser gauche et droite|Cambiar izquierda y derecha|Zamień lewą i prawą stronę|Sol ve sağı değiştir
-Oben und unten tauschen|Swap top and bottom|Inverser haut et bas|Cambiar arriba y abajo|Zamień górę i dół|Üst ve altı değiştir
-Größer liest genauer, braucht aber mehr Leistung|Bigger reads better but needs more power|Plus grand lit mieux mais demande plus de puissance|Más grande lee mejor, pero gasta más recursos|Większy czyta dokładniej, ale bardziej obciąża PC|Büyük olan daha iyi okur ama daha çok güç ister
-Klein|Small|Petit|Pequeño|Mały|Küçük
-Mittel|Medium|Moyen|Mediano|Średni|Orta
-Groß|Large|Grand|Grande|Duży|Büyük
-Kürzel, zum Beispiel de oder en|Short code, for example de or en|Code court, par exemple fr ou en|Código corto, por ejemplo es o en|Skrót, na przykład pl lub en|Kısa kod, örneğin tr veya en
-Lesebreite|Reading width|Largeur de lecture|Ancho de lectura|Szerokość odczytu|Okuma genişliği
-Pixel, auf die das Bild zum Lesen verkleinert wird|Pixels the picture is shrunk to for reading|Pixels auxquels l'image est réduite pour la lecture|Píxeles a los que se reduce la imagen para leerla|Do ilu pikseli zmniejszany jest obraz do odczytu|Okumak için görüntünün küçültüldüğü piksel sayısı
-Lesen alle N Bilder|Read every N frames|Lire toutes les N images|Leer cada N imágenes|Czytaj co N klatek|Her N karede oku
-Höher spart Leistung, niedriger reagiert schneller|Higher saves power, lower reacts faster|Plus haut économise, plus bas réagit plus vite|Más alto ahorra, más bajo reacciona antes|Więcej oszczędza moc, mniej reaguje szybciej|Yüksek güç tasarrufu sağlar, düşük daha hızlı tepki verir
-Grafikkarte nutzen|Use graphics card|Utiliser la carte graphique|Usar la tarjeta gráfica|Użyj karty graficznej|Ekran kartını kullan
-DirectML, oft langsamer als der Prozessor|DirectML, often slower than the processor|DirectML, souvent plus lent que le processeur|DirectML, a menudo más lento que el procesador|DirectML, często wolniej niż procesor|DirectML, çoğu zaman işlemciden yavaş
-Retro ist das Gerät mit Schrauben und Tasten|Retro is the device with screws and keys|Rétro est l'appareil avec vis et touches|Retro es el aparato con tornillos y teclas|Retro to urządzenie ze śrubami i klawiszami|Retro, vidalı ve tuşlu cihazdır
 Sprache der App|App language|Langue de l'appli|Idioma de la app|Język aplikacji|Uygulama dili
-Auto nimmt die Sprache von Windows|Auto uses your Windows language|Auto suit la langue de Windows|Auto usa el idioma de Windows|Auto używa języka Windows|Auto, Windows dilini kullanır
 ungültige Einstellungen|invalid settings|réglages invalides|ajustes no válidos|nieprawidłowe ustawienia|geçersiz ayarlar
 Die Verzögerung von {} ms ist zu kurz, neuer Text kann kurz sichtbar sein|The delay of {} ms is too short, new text may be visible for a moment|Le délai de {} ms est trop court, un nouveau texte peut être visible un instant|El retardo de {} ms es demasiado corto, el texto nuevo puede verse un momento|Opóźnienie {} ms jest za krótkie, nowy tekst może być chwilę widoczny|{} ms gecikme çok kısa, yeni metin kısa süre görünebilir
 Eigener Begriff|Your own term|Ton propre mot|Término propio|Własne słowo|Kendi kelimen

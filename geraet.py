@@ -1,3 +1,4 @@
+"""Tasten, Schalter, Lampen und Schrauben für den Retro-Stil, zusammengesetzt aus geraet.png."""
 import os
 from functools import lru_cache
 
@@ -76,6 +77,7 @@ def nine(name, w, h, corner, color=None, power=1.0, hollow=False):
 
 @lru_cache(256)
 def key(w, h, color, margin=5, down=False, glow=None, power=1.0):
+    """Taste mit Schatten. Die Fläche liegt um margin eingerückt, das Bild ist w + 2 * margin breit."""
     face = nine("taste_an" if down else "taste", w + 24, h + 24, 26, color, power * (0.88 if down else 1.0))
     cut = 12 - margin
     out = face.crop((cut, cut, w + 24 - cut, h + 24 - cut))
@@ -94,6 +96,7 @@ def key(w, h, color, margin=5, down=False, glow=None, power=1.0):
 
 @lru_cache(64)
 def well(w, h, color, margin=5, dark=True):
+    """Vertiefung mit Metallrand, gleiche Einrückung wie bei key."""
     out = Image.new("RGBA", (w + 22, h + 22), (0, 0, 0, 0))
     out.alpha_composite(nine("mulde", w + 22, h + 22, 24, hollow=True))
     big = Image.new("RGBA", (w * 4, h * 4), rgb(color) + (0,))
@@ -105,6 +108,7 @@ def well(w, h, color, margin=5, dark=True):
 
 @lru_cache(64)
 def switch(w, h, pos, look_name, margin=4, hover=False):
+    """Schiebeschalter, pos von 0 (aus) bis 1 (an)."""
     l = look(look_name)
     out = well(w, h, mix(l["well"], l["accent"], 0.6 * pos), margin).copy()
     kw, kh = (w - 6) // 2, h - 6
@@ -119,6 +123,7 @@ def switch(w, h, pos, look_name, margin=4, hover=False):
 
 @lru_cache(64)
 def lamp(size, color, power=1.0):
+    """Eingelassene Leuchte, power 0 ist aus."""
     ring = _part("lampe").resize((size, size), Image.Resampling.LANCZOS)
     out = ring.copy()
     if power > 0:
