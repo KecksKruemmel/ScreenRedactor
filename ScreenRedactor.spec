@@ -2,7 +2,7 @@
 from PyInstaller.utils.hooks import collect_submodules
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('geraet.png', '.'), ('sprachen.txt', '.')]
+datas = [('sprachen.txt', '.')]
 binaries = []
 hiddenimports = ['ocr_engine', 'redactor_core']
 hiddenimports += collect_submodules('mss')

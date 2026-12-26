@@ -25,7 +25,7 @@ if errorlevel 1 goto :fail
   --collect-submodules cv2 ^
   --hidden-import ocr_engine ^
   --hidden-import redactor_core ^
-  --add-data "geraet.png;." --add-data "sprachen.txt;." ^
+  --add-data "sprachen.txt;." ^
   realtime_screen_redactor_virtualcam.py
 if errorlevel 1 goto :fail
 

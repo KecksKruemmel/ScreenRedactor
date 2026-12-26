@@ -17,16 +17,8 @@ Beenden|Quit|Quitter|Salir|Zakończ|Çıkış
 An|On|Activé|Sí|Wł.|Açık
 Aus|Off|Désactivé|No|Wył.|Kapalı
 Ändern|Change|Modifier|Cambiar|Zmień|Değiştir
-Gerät|Device|Appareil|Aparato|Urządzenie|Cihaz
-Silber|Silver|Argent|Plata|Srebro|Gümüş
-Creme|Cream|Crème|Crema|Kremowy|Krem
-Nussbaum|Walnut|Noyer|Nogal|Orzech|Ceviz
-Nachtblau|Night blue|Bleu nuit|Azul noche|Granat|Gece mavisi
-Funkgrün|Radio green|Vert radio|Verde radio|Radiowa zieleń|Telsiz yeşili
-Retro sieht aus wie ein echtes Gerät|Retro looks like a real device|Rétro ressemble à un vrai appareil|Retro parece un aparato de verdad|Retro wygląda jak prawdziwe urządzenie|Retro gerçek bir cihaz gibi görünür
 OBS Virtual Camera fehlt: bitte OBS Studio installieren, es bringt die virtuelle Kamera mit.|OBS Virtual Camera is missing: please install OBS Studio, it includes the virtual camera.|OBS Virtual Camera est absente : installe OBS Studio, qui contient la caméra virtuelle.|Falta OBS Virtual Camera: instala OBS Studio, que incluye la cámara virtual.|Brak OBS Virtual Camera: zainstaluj OBS Studio, zawiera wirtualną kamerę.|OBS Virtual Camera yok: lütfen OBS Studio'yu kur, sanal kamera onunla gelir.
 OBS Virtual Camera ist kaputt: sie zeigt auf eine gelöschte OBS-Installation. Bitte OBS Studio neu installieren, sonst kommt kein Bild in Discord, Teams oder OBS an.|OBS Virtual Camera is broken: it points to a deleted OBS installation. Please reinstall OBS Studio, otherwise Discord, Teams and OBS get no picture.|OBS Virtual Camera est cassée : elle pointe vers une installation d'OBS supprimée. Réinstalle OBS Studio, sinon Discord, Teams et OBS ne reçoivent aucune image.|OBS Virtual Camera está dañada: apunta a una instalación de OBS eliminada. Reinstala OBS Studio; si no, Discord, Teams y OBS no reciben imagen.|OBS Virtual Camera jest uszkodzona: wskazuje na usuniętą instalację OBS. Zainstaluj OBS Studio ponownie, inaczej Discord, Teams i OBS nie dostaną obrazu.|OBS Virtual Camera bozuk: silinmiş bir OBS kurulumunu gösteriyor. OBS Studio'yu yeniden kur, yoksa Discord, Teams ve OBS görüntü alamaz.
-Gehäuse|Case|Boîtier|Carcasa|Obudowa|Kasa
 Monitor|Monitor|Écran|Monitor|Monitor|Monitör
 FPS|FPS|IPS|FPS|FPS|FPS
 OCR max. Breite|OCR max. width|OCR largeur max.|OCR ancho máx.|OCR maks. szerokość|OCR en fazla genişlik
@@ -74,6 +66,3 @@ Wert zu {}|Value for {}|Valeur de {}|Valor de {}|Wartość dla {}|{} değeri
 Keine Bildschirmaufnahme|No screen capture|Pas de capture d'écran|Sin captura de pantalla|Brak przechwytywania ekranu|Ekran görüntüsü alınamıyor
 OCR-Prozess wurde beendet|The OCR process has ended|Le processus OCR s'est arrêté|El proceso OCR ha terminado|Proces OCR został zakończony|OCR işlemi sonlandı
 OCR-Prozess antwortet nicht|The OCR process does not respond|Le processus OCR ne répond pas|El proceso OCR no responde|Proces OCR nie odpowiada|OCR işlemi yanıt vermiyor
-Nuss|Walnut|Noyer|Nogal|Orzech|Ceviz
-Nacht|Night|Nuit|Noche|Noc|Gece
-Funk|Radio|Radio|Radio|Radio|Telsiz

@@ -1,3 +1,5 @@
+"""Farben für den normalen Stil: Name, Grund, Karte, Text, gedämpft, Akzent, Seitenleiste, dunkel."""
+
 THEMES = {
     "dunkel": ("Dunkel", "#131416", "#1c1d20", "#ececee", "#9195a0", "#ffa76b", "#0d0e10", True),
     "hell": ("Hell", "#fafafb", "#ffffff", "#1b1c1f", "#646872", "#c2511a", "#f0f0f3", False),

@@ -1,12 +1,19 @@
-"""Tasten, Schalter und Vertiefungen für den normalen Stil: Metall mit Silberkante in den Farben des Themes."""
+"""Tasten, Schalter und Vertiefungen der Kecks Programme: Metall mit Silberkante in den Farben des Themes."""
 from functools import lru_cache
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 import themen
-from geraet import mix, rgb
 
 SS = 4
+
+
+def rgb(color):
+    return tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def mix(a, b, p):
+    return "#%02x%02x%02x" % tuple(round(x + (y - x) * p) for x, y in zip(rgb(a), rgb(b)))
 
 
 def look(name):
@@ -66,6 +73,8 @@ def key(w, h, color, margin=5, down=False, glow=None, power=1.0, radius=7):
         out.alpha_composite(shine)
     if light:
         face, rim = (mix(color, "#ffffff", 0.8), mix(color, "#000000", 0.06)), (mix(color, "#000000", 0.13), mix(color, "#000000", 0.26))
+        if max(rgb(color)) - min(rgb(color)) > 24:
+            face = (mix(color, "#ffffff", 0.1), mix(color, "#000000", 0.16))
     else:
         face, rim = (mix(color, "#ffffff", 0.13), mix(color, "#000000", 0.16)), (mix(color, "#ffffff", 0.46), mix(color, "#ffffff", 0.12), mix(color, "#ffffff", 0.26))
     if down:
@@ -77,6 +86,15 @@ def key(w, h, color, margin=5, down=False, glow=None, power=1.0, radius=7):
     plate = _ramp(w - 2 * b, h - 2 * b, *face)
     plate.putalpha(_shape(w - 2 * b, h - 2 * b, radius - b))
     out.alpha_composite(plate, (margin + b, margin + b))
+    return out
+
+
+def chip(w, h, color, accent, glow=None):
+    """Theme-Taste in den Farben des Themes mit Akzentpunkt rechts."""
+    out = key(w, h, color, glow=glow).copy()
+    dot = Image.new("RGBA", (9, 9), rgb(accent) + (255,))
+    dot.putalpha(_shape(9, 9, 4.5))
+    out.alpha_composite(dot, (w - 12, 5 + (h - 9) // 2))
     return out
 
 

@@ -78,7 +78,7 @@ The app is then in `dist\ScreenRedactor\ScreenRedactor.exe`; the target PC needs
 | OCR alle N Frames | how often the screen is checked for changes |
 | Modus | `black` box or `blur` |
 | Modell | `tiny` (default, fastest), `small`, `medium`. Larger models are slower and only rarely more accurate on screen text |
-| Stil, Theme | *Normal* with 12 color themes or *Retro* with 6 housings |
+| Theme | 12 color themes, light and dark |
 | Sprache der App | German, English, French, Spanish, Polish, Turkish, or the language of Windows |
 | Lesesprache | language code of the text, e.g. `de` or `en`; the model reads all Latin-script languages |
 | GPU (DirectML) | off by default: on many PCs the CPU is faster for these small models (measured: AMD RX 7900 XTX 2× slower than the CPU) |
