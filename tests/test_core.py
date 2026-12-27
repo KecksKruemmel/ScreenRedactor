@@ -32,11 +32,16 @@ class MatcherTests(unittest.TestCase):
         for text, kind in cases.items():
             self.assertEqual(self.m.classify(text), kind, text)
 
+    def test_phone_formats(self):
+        for text in ("015123456789", "0151 234 567 89", "(0151) 2345678", "0151/2345678", "089 1234", "030 123456",
+                     "+49 (0)151 2345678", "+49 151 23 45 67 89", "0049 151 2345678", "Tel: 0151 - 234 567 89"):
+            self.assertEqual(self.m.classify(text), "Telefonnummer", text)
+
     def test_no_false_positives(self):
         for text in ("Hallo Chat, willkommen im Stream", "Version 2.4.1", "Level 28", "4111 1111 1111 1112",
                      "Termin 26.11.2026", "Score 1234 5678", "realtime_screen_redactor_virtualcam.py",
                      "Donaudampfschifffahrtsgesellschaft", "https://github.com/KecksKruemmel/ScreenRedactor",
-                     "Skip intro", "skills"):
+                     "Skip intro", "skills", "Preis 0,1234567", "2026-12-26 08:15", "100 000 000"):
             self.assertIsNone(self.m.classify(text), text)
 
     def test_checksums(self):
@@ -83,15 +88,21 @@ class NeighbourTests(unittest.TestCase):
 class DelayTests(unittest.TestCase):
     def test_frame_delay(self):
         d = FrameDelay(0.4)
-        self.assertIsNone(d.push(0.0, "a"), "nothing goes out before OCR had time")
-        self.assertIsNone(d.push(0.2, "b"))
-        self.assertEqual(d.push(0.4, "c"), (0.0, "a"))
-        self.assertEqual(d.push(0.65, "d"), (0.2, "b"))
-        self.assertEqual(len(d.frames), 3)
+        self.assertIsNone(d.due(0.0))
+        d.add(0.0, "a")
+        self.assertIsNone(d.due(0.2), "nothing goes out before the delay has passed")
+        d.add(0.2, "b")
+        self.assertEqual(d.due(0.4), (0.0, "a"))
+        d.add(0.6, "c")
+        self.assertEqual(d.due(0.65), (0.2, "b"))
+        self.assertEqual(d.due(5.0), (0.6, "c"), "the last picture stays")
+        d.clear()
+        self.assertIsNone(d.due(5.0))
 
     def test_zero_delay_passes_through(self):
         d = FrameDelay(0)
-        self.assertEqual(d.push(1.0, "x"), (1.0, "x"))
+        d.add(1.0, "x")
+        self.assertEqual(d.due(1.0), (1.0, "x"))
 
     def test_box_history_keeps_moved_text_covered(self):
         h = BoxHistory()

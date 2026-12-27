@@ -7,7 +7,7 @@ import threading
 import time
 import tkinter as tk
 import tkinter.font as tkfont
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -53,12 +53,17 @@ def obs_vcam_problem() -> Optional[str]:
                 "Bitte OBS Studio neu installieren, sonst kommt kein Bild in Discord, Teams oder OBS an.")
     return None
 
+
+SWEEP_STRIPS = 8
+MAX_SIDE = 16384
+CURTAIN_GUARD = 0.1
+
+
 @dataclass(frozen=True)
 class Config:
     monitor: int = 1
     fps: int = 30
-    ocr_every: int = 2
-    ocr_max_width: int = 960
+    ocr_every: int = 1
     min_conf: float = 0.3
     ttl: float = 12.0
     lang: str = "de"
@@ -72,10 +77,8 @@ class Config:
     use_dml: bool = False
     track_margin: int = 80
     track_thresh: float = 0.6
-    track_max_extend: float = 15.0
     change_pixel_threshold: int = 12
-    change_max_interval: float = 4.0
-    crop_max_width: int = 1600
+    sweep_interval: float = 4.0
     safety_delay_ms: int = 400
     custom_terms: Tuple[str, ...] = ()
 
@@ -84,8 +87,7 @@ class Config:
 class Region:
     box: Box
     updated: float
-    created: float
-    template: Optional[np.ndarray] = None
+    template: np.ndarray
 
 
 _MSS = getattr(mss, "MSS", None) or mss.mss
@@ -94,8 +96,9 @@ _MSS = getattr(mss, "MSS", None) or mss.mss
 class ScreenCapture:
     def __init__(self, monitor_index: int) -> None:
         with _MSS() as sct:
-            idx = monitor_index if 0 <= monitor_index < len(sct.monitors) else 1
-            self.monitor = dict(sct.monitors[idx])
+            if not 0 <= monitor_index < len(sct.monitors):
+                raise RuntimeError("Dieser Monitor ist nicht angeschlossen")
+            self.monitor = dict(sct.monitors[monitor_index])
         self.width = int(self.monitor["width"])
         self.height = int(self.monitor["height"])
         self.cond = threading.Condition()
@@ -155,6 +158,7 @@ class StreamerState:
         self.flip_v = False
         self.curtain = False
         self.ocr_ms = 0.0
+        self.sent: Optional[np.ndarray] = None
 
     def set_status(self, status: str) -> None:
         with self.lock:
@@ -212,7 +216,7 @@ def ocr_options(cfg: Config) -> Tuple[dict, dict]:
     lang = cfg.lang.strip().lower()
     if not (2 <= len(lang) <= 3 and lang.isalpha()):
         lang = "de"
-    opts = {"tier": cfg.model_tier, "lang": lang, "max_side": max(cfg.ocr_max_width, cfg.crop_max_width),
+    opts = {"tier": cfg.model_tier, "lang": lang, "max_side": MAX_SIDE,
             "threads": cfg.onnx_threads, "dml": cfg.use_dml, "det_thresh": cfg.det_thresh,
             "box_thresh": cfg.box_thresh, "unclip": cfg.unclip_ratio}
     call = {"text_score": cfg.min_conf, "box_thresh": cfg.box_thresh, "unclip_ratio": cfg.unclip_ratio}
@@ -227,13 +231,15 @@ class OCRWorker:
         self.backend = backend or ProcessBackend(*ocr_options(cfg))
         self.cond = threading.Condition()
         self.pending = None
-        self.pending_job = None
+        self.pending_frame = None
         self.pending_since = 0.0
-        self.shape = (0, 0)
         self.ref: Optional[np.ndarray] = None
-        self.last_full = 0.0
+        self.last_sweep = 0.0
+        self.sweep = 0
+        self.canvas: Optional[np.ndarray] = None
         self.lock = threading.Lock()
         self.regions: List[Region] = []
+        self.checked: list = []
         self.stop_event = threading.Event()
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.ready = False
@@ -257,87 +263,96 @@ class OCRWorker:
         s = 4
         gray = cv2.cvtColor(cv2.resize(frame, (w // s, h // s), interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2GRAY)
         now = time.perf_counter()
-        if self.ref is None or now - self.last_full >= self.cfg.change_max_interval:
-            self.ref, self.last_full = gray, now
+        if self.ref is None:
+            self.ref, self.last_sweep = gray, now
             return FULL
+        rects = []
         mask = (cv2.absdiff(gray, self.ref) > self.cfg.change_pixel_threshold).astype(np.uint8)
-        if not mask.any():
-            return None
-        self.ref = gray
-        mask = cv2.dilate(mask, np.ones((3, 3), np.uint8), iterations=2)
-        _, _, stats, _ = cv2.connectedComponentsWithStats(mask)
-        rects = [(int(x) * s, int(y) * s, int(x + bw) * s, int(y + bh) * s) for x, y, bw, bh, _ in stats[1:]]
-        return plan_crops(rects, w, h)
+        if mask.any():
+            mask = cv2.dilate(mask, np.ones((3, 3), np.uint8), iterations=2)
+            _, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+            rects = [(int(x) * s, int(y) * s, int(x + bw) * s, int(y + bh) * s) for x, y, bw, bh, _ in stats[1:]]
+        if now - self.last_sweep >= self.cfg.sweep_interval:
+            rects.append((0, h * self.sweep // SWEEP_STRIPS, w, h * (self.sweep + 1) // SWEEP_STRIPS))
+            self.sweep, self.last_sweep = (self.sweep + 1) % SWEEP_STRIPS, now
+        plan = plan_crops(rects, w, h)
+        if plan == FULL:
+            self.ref = gray
+        else:
+            for x1, y1, x2, y2 in plan:
+                self.ref[y1 // s:y2 // s, x1 // s:x2 // s] = gray[y1 // s:y2 // s, x1 // s:x2 // s]
+        return plan or None
 
-    def submit(self, frame: np.ndarray) -> None:
+    def submit(self, frame: np.ndarray, taken: float) -> None:
         plan = self._plan(frame)
-        if not plan:
+        if plan is None:
             return
         with self.cond:
             if self.pending is None:
                 self.pending_since = time.perf_counter()
             self.pending = combine_plans(self.pending, plan)
-            self.pending_job = self._job(frame, self.pending)
-            self.shape = frame.shape[:2]
+            self.pending_frame = (taken, frame)
             self.cond.notify()
 
-    def _job(self, frame: np.ndarray, plan):
-        h, w = frame.shape[:2]
-        if plan == FULL:
-            scale = min(1.0, self.cfg.ocr_max_width / float(w))
-            img = cv2.resize(frame, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA) if scale < 1.0 else frame.copy()
-            return [(0, 0, scale, img)]
-        job = []
-        for x1, y1, x2, y2 in plan:
-            crop = frame[y1:y2, x1:x2]
-            scale = min(1.0, self.cfg.crop_max_width / float(max(1, x2 - x1)))
-            img = cv2.resize(crop, (max(1, int((x2 - x1) * scale)), max(1, int((y2 - y1) * scale))), interpolation=cv2.INTER_AREA) if scale < 1.0 else np.ascontiguousarray(crop)
-            job.append((x1, y1, scale, img))
-        return job
+    def reset(self) -> None:
+        self.ref = None
+        with self.cond:
+            self.pending = self.pending_frame = None
 
-    def active(self, frame_rgb: Optional[np.ndarray] = None) -> List[Region]:
-        now = time.perf_counter()
+    def take(self) -> list:
         with self.lock:
-            self.regions = [r for r in self.regions if now - r.updated <= self.cfg.ttl]
-            if frame_rgb is None or not self.regions:
-                return self.regions
+            checked, self.checked = self.checked, []
+            return checked
 
-            gray = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2GRAY)
-            h, w = gray.shape[:2]
-            tracked: List[Region] = []
-            for r in self.regions:
-                x1, y1, x2, y2 = r.box
-                bw, bh = x2 - x1, y2 - y1
-                if r.template is None and bw >= 6 and bh >= 6:
-                    tracked.append(Region(r.box, r.updated, r.created, gray[y1:y2, x1:x2].copy()))
+    @staticmethod
+    def _rects(shape, plan) -> List[Box]:
+        return [(0, 0, shape[1], shape[0])] if plan == FULL else plan
+
+    def _job(self, frame: np.ndarray, plan):
+        return [(x1, y1, 1.0, np.ascontiguousarray(frame[y1:y2, x1:x2])) for x1, y1, x2, y2 in self._rects(frame.shape, plan)]
+
+    def _track(self, gray: np.ndarray) -> List[Region]:
+        now = time.perf_counter()
+        h, w = gray.shape[:2]
+        m = self.cfg.track_margin
+        kept: List[Region] = []
+        for r in self.regions:
+            x1, y1, x2, y2 = r.box
+            if cv2.absdiff(gray[y1:y2, x1:x2], r.template).max() <= self.cfg.change_pixel_threshold:
+                kept.append(Region(r.box, now, r.template))
+                continue
+            if float(r.template.std()) >= 4.0:
+                sx, sy = max(0, x1 - m), max(0, y1 - m)
+                search = gray[sy:min(h, y2 + m), sx:min(w, x2 + m)]
+                _, score, _, (dx, dy) = cv2.minMaxLoc(cv2.matchTemplate(search, r.template, cv2.TM_CCOEFF_NORMED))
+                if score >= self.cfg.track_thresh and float(search[dy:dy + y2 - y1, dx:dx + x2 - x1].std()) >= 4.0:
+                    nx, ny = sx + dx, sy + dy
+                    kept.append(Region((nx, ny, nx + x2 - x1, ny + y2 - y1), now, r.template))
                     continue
-                if r.template is None or bw < 6 or bh < 6 or float(r.template.std()) < 4.0:
-                    tracked.append(r)
-                    continue
+            if now - r.updated <= self.cfg.ttl:
+                kept.append(r)
+        return kept
 
-                m = self.cfg.track_margin
-                sx1, sy1 = max(0, x1 - m), max(0, y1 - m)
-                sx2, sy2 = min(w, x2 + m), min(h, y2 + m)
-                search = gray[sy1:sy2, sx1:sx2]
-                if search.shape[0] < bh or search.shape[1] < bw:
-                    tracked.append(r)
-                    continue
-
-                res = cv2.matchTemplate(search, r.template, cv2.TM_CCOEFF_NORMED)
-                _, score, _, loc = cv2.minMaxLoc(res)
-                if score < self.cfg.track_thresh:
-                    tracked.append(r)
-                    continue
-
-                nx1, ny1 = sx1 + loc[0], sy1 + loc[1]
-                nx2, ny2 = nx1 + bw, ny1 + bh
-                new_template = gray[ny1:ny2, nx1:nx2].copy()
-                within_budget = (now - r.created) <= self.cfg.track_max_extend
-                new_updated = now if within_budget else r.updated
-                tracked.append(Region((nx1, ny1, nx2, ny2), new_updated, r.created, new_template))
-
-            self.regions = tracked
-            return tracked
+    def _finish(self, frame: np.ndarray, taken: float, plan, items) -> None:
+        if plan == FULL:
+            self.canvas = frame.copy()
+        else:
+            for x1, y1, x2, y2 in plan:
+                self.canvas[y1:y2, x1:x2] = frame[y1:y2, x1:x2]
+        gray = cv2.cvtColor(self.canvas, cv2.COLOR_RGB2GRAY)
+        old = self._track(gray)
+        new: List[Region] = []
+        for box, label in self._regions(frame.shape[:2], items):
+            x1, y1, x2, y2 = box
+            new.append(Region(box, time.perf_counter(), gray[y1:y2, x1:x2].copy()))
+            if all(iou(box, r.box) < 0.3 for r in old):
+                self.state.add_log(label)
+        regions = new + [r for r in old if all(iou(r.box, n.box) < 0.5 for n in new)]
+        with self.lock:
+            self.regions = regions
+            self.checked.append((taken, self.canvas.copy(), [r.box for r in regions]))
+        self.last_total_texts = len(items)
+        self.scanned = True
 
     def _run(self) -> None:
         print(f"[OCR] Lade Modell '{self.cfg.model_tier}' in eigenem Prozess (DirectML: {self.cfg.use_dml}) ...")
@@ -354,56 +369,27 @@ class OCRWorker:
                 self.cond.wait_for(lambda: self.pending is not None or self.stop_event.is_set(), timeout=0.2)
                 if self.stop_event.is_set() or self.pending is None:
                     continue
-                job, since, shape = self.pending_job, self.pending_since, self.shape
-                self.pending, self.pending_job = None, None
+                plan, (taken, frame), since = self.pending, self.pending_frame, self.pending_since
+                self.pending = self.pending_frame = None
             try:
-                items, _ = self.backend.run(job)
+                items, _ = self.backend.run(self._job(frame, plan))
+                self._finish(frame, taken, plan, items)
             except Exception as exc:
                 self.scanned = False
                 print(f"[OCR] FEHLER: {exc}")
                 self.state.set_error(str(exc))
                 return
             self.last_detect_ms = (time.perf_counter() - since) * 1000.0
-            self.last_total_texts = len(items)
-            found = self._regions(shape, items)
-            with self.lock:
-                for region, label in found:
-                    if all(iou(region.box, old.box) < 0.3 for old in self.regions):
-                        self.state.add_log(label)
-                self.regions = self._merge(self.regions, [region for region, _ in found])
-            self.scanned = True
 
-    def _merge(self, old_regions: List[Region], new_regions: List[Region]) -> List[Region]:
-        now = time.perf_counter()
-        matched: set = set()
-        result: List[Region] = []
-        for new in new_regions:
-            best_i, best_iou = -1, 0.0
-            for i, old in enumerate(old_regions):
-                if i in matched:
-                    continue
-                ov = iou(old.box, new.box)
-                if ov > best_iou:
-                    best_i, best_iou = i, ov
-            created = new.created
-            if best_i != -1 and best_iou >= 0.15:
-                matched.add(best_i)
-                created = old_regions[best_i].created
-            result.append(Region(new.box, new.updated, created, new.template))
-        for i, old in enumerate(old_regions):
-            if i not in matched and now - old.updated <= self.cfg.ttl:
-                result.append(old)
-        return result
-
-    def _regions(self, shape: Tuple[int, int], raw_items) -> List[Tuple[Region, str]]:
+    def _regions(self, shape: Tuple[int, int], raw_items) -> List[Tuple[Box, str]]:
         h, w = shape
-        now = time.perf_counter()
         pad = self.cfg.padding
         items: List[Tuple[Box, str]] = []
         for x1, y1, x2, y2, text in raw_items:
-            box = (max(0, int(x1) - pad), max(0, int(y1) - pad), min(w - 1, int(x2) + pad), min(h - 1, int(y2) + pad))
-            items.append((box, text))
-        return [(Region(rect, now, now, None), label) for rect, label in find_sensitive(items, self.matcher)]
+            box = (max(0, int(x1) - pad), max(0, int(y1) - pad), min(w, int(x2) + pad), min(h, int(y2) + pad))
+            if box[0] < box[2] and box[1] < box[3]:
+                items.append((box, text))
+        return find_sensitive(items, self.matcher)
 
 
 def redact(frame: np.ndarray, boxes: Sequence[Box], mode: str) -> np.ndarray:
@@ -451,30 +437,34 @@ class StreamThread(threading.Thread):
                 delay = FrameDelay(self.cfg.safety_delay_ms / 1000.0)
                 history = BoxHistory()
                 black = np.zeros((capture.height, capture.width, 3), dtype=np.uint8)
+                shown = last_due = None
+                curtain_end = float("-inf")
                 i = 0
                 frame_count = 0
                 last_stat = time.perf_counter()
                 while not self.stop_event.is_set():
                     frame = capture.grab()
-                    flip_h, flip_v = self.state.get_flip()
-                    if flip_h and flip_v:
-                        frame = cv2.flip(frame, -1)
-                    elif flip_h:
-                        frame = cv2.flip(frame, 1)
-                    elif flip_v:
-                        frame = cv2.flip(frame, 0)
-                    if i % self.cfg.ocr_every == 0:
-                        ocr.submit(frame)
-                    scanned = ocr.scanned
-                    regions = ocr.active(frame)
                     now = time.perf_counter()
-                    history.add(now, [r.box for r in regions])
-                    due = delay.push(now, frame)
-                    if due is None or not scanned or self.state.get_curtain():
-                        out = black
-                    else:
-                        out = redact(due[1], history.since(due[0]), self.cfg.mode)
+                    curtain = self.state.get_curtain()
+                    if curtain:
+                        ocr.reset()
+                        delay.clear()
+                        shown, curtain_end = None, now + CURTAIN_GUARD
+                    elif now >= curtain_end and i % self.cfg.ocr_every == 0:
+                        ocr.submit(frame, now)
+                    for taken, checked, boxes in ocr.take():
+                        if taken >= curtain_end:
+                            history.add(taken, boxes)
+                            delay.add(taken, checked)
+                    due = delay.due(now)
+                    if due is not None and due is not last_due:
+                        shown, last_due = redact(due[1], history.since(due[0]), self.cfg.mode), due
+                    out = shown if shown is not None and ocr.scanned else black
+                    flip_h, flip_v = self.state.get_flip()
+                    if flip_h or flip_v:
+                        out = cv2.flip(out, -1 if flip_h and flip_v else 1 if flip_h else 0)
                     cam.send(np.ascontiguousarray(out))
+                    self.state.sent = out
                     cam.sleep_until_next_frame()
                     i += 1
                     frame_count += 1
@@ -482,12 +472,13 @@ class StreamThread(threading.Thread):
                     elapsed = now - last_stat
                     if elapsed >= 1.0:
                         fps = frame_count / elapsed
-                        self.state.update_stats(fps, ocr.last_total_texts, len(regions), ocr.last_detect_ms)
+                        hits = len(ocr.regions)
+                        self.state.update_stats(fps, ocr.last_total_texts, hits, ocr.last_detect_ms)
                         if ocr.ready and self.state.status != "fehler":
                             self.state.set_status("aktiv")
                         print(
                             f"[STAT] FPS={fps:.1f} erkannte_Textfelder={ocr.last_total_texts} "
-                            f"zensiert_jetzt={len(regions)} OCR_Dauer={ocr.last_detect_ms:.0f}ms"
+                            f"zensiert_jetzt={hits} OCR_Dauer={ocr.last_detect_ms:.0f}ms"
                         )
                         frame_count = 0
                         last_stat = now
@@ -520,38 +511,37 @@ class Part(tk.Canvas):
 
 
 class Key(Part):
-    def __init__(self, master, text: str, command, look: dict, state: str = "normal") -> None:
-        super().__init__(master, 150, 48, look["panel"])
-        self.text, self.command, self.look, self.state = text, command, look, state
+    def __init__(self, master, text: str, command, look: dict, size: tuple = (150, 48), main: bool = False) -> None:
+        super().__init__(master, *size, look["plate"])
+        self.text, self.command, self.look, self.main = text, command, look, main
         self.hover = False
-        self.bind("<Button-1>", lambda e: self.state == "normal" and self.command())
-        self.bind("<Enter>", lambda e: self._over(True))
-        self.bind("<Leave>", lambda e: self._over(False))
+        self.configure(cursor="hand2", takefocus=1)
+        for event in ("<Button-1>", "<Return>", "<space>"):
+            self.bind(event, lambda e: self.command())
+        for event, on in (("<Enter>", True), ("<Leave>", False), ("<FocusIn>", True), ("<FocusOut>", False)):
+            self.bind(event, lambda e, on=on: self._over(on))
+        self._draw()
+
+    def say(self, text: str) -> None:
+        self.text = text
         self._draw()
 
     def _over(self, on: bool) -> None:
         self.hover = on
         self._draw()
 
-    def configure(self, **kw):
-        if "state" in kw:
-            self.state = kw.pop("state")
-            self._draw()
-        return super().configure(**kw) if kw else None
-
     def _draw(self) -> None:
-        l, ready, f = self.look, self.state == "normal", self.scale_by
-        face = l["accent"] if ready and self.text == "Start" else l["key"]
-        ink = stoff.ink(face) if face == l["accent"] else l["text"]
-        self.paint((stoff.key(140, 38, stoff.mix(face, l["text"], 0.12) if self.hover and ready else face, down=not ready), (0, 0)))
-        self.create_text(75 * f, 24 * f, text=tr(self.text), fill=ink if ready else l["muted"], font=(font_name(True), round(-14 * f)))
+        l, f, (w, h) = self.look, self.scale_by, self.size
+        face = l["accent"] if self.main else l["key"]
+        self.paint((stoff.key(w - 10, h - 10, stoff.mix(face, l["text"], 0.12) if self.hover else face), (0, 0)))
+        self.create_text(w / 2 * f, h / 2 * f, text=tr(self.text), fill=l["ink"] if self.main else l["text"], font=(font_name(self.main), round(-14 * f)))
 
 
 class Switch(ctk.CTkFrame):
     def __init__(self, master, text: str, variable, command, look: dict) -> None:
         super().__init__(master, fg_color="transparent")
         self.variable, self.command, self.look = variable, command, look
-        self.part = Part(self, 48, 28, look["panel"])
+        self.part = Part(self, 48, 28, look["plate"])
         self.part.pack(side="left")
         label = ctk.CTkLabel(self, text=tr(text), text_color=look["text"])
         label.pack(side="left", padx=(6, 0))
@@ -581,8 +571,8 @@ class Switch(ctk.CTkFrame):
 
 
 class Chips(Part):
-    def __init__(self, master, options, value: str, command, look: dict, size: tuple, columns: int, themed: bool = False) -> None:
-        self.options, self.value, self.command, self.look, self.themed = options, value, command, look, themed
+    def __init__(self, master, options, value: str, command, look: dict, size: tuple, columns: int, themed: bool = False, quiet: bool = False) -> None:
+        self.options, self.value, self.command, self.look, self.themed, self.quiet = options, value, command, look, themed, quiet
         self.cell, self.columns, self.hover = size, columns, None
         super().__init__(master, size[0] * columns + 5, size[1] * -(-len(options) // columns) + 5, look["plate"])
         self.configure(cursor="hand2")
@@ -604,7 +594,9 @@ class Chips(Part):
     def _click(self, e) -> None:
         i = self._at(e)
         if i is not None and self.options[i][0] != self.value:
-            self.command(self.options[i][0])
+            self.value = self.options[i][0]
+            self._draw()
+            self.command(self.value)
 
     def _draw(self) -> None:
         (cw, ch), f, layers, labels = self.cell, self.scale_by, [], []
@@ -613,12 +605,36 @@ class Chips(Part):
             on, x, y = name == self.value, i % self.columns * cw, i // self.columns * ch
             l = stoff.look(name) if self.themed else self.look
             face = stoff.mix(l["key"], l["text"], 0.1) if i == self.hover and not on else l["key"]
-            glow = self.look["accent"] if on else None
-            layers.append((stoff.chip(w, h, face, l["accent"], glow) if self.themed else stoff.key(w, h, face, down=on, glow=glow), (x, y)))
-            labels.append((x + (14 if self.themed else 5 + w / 2), y + 5 + h / 2, tr(label), l["text"] if on or self.themed else l["muted"], on))
+            if on or not self.quiet:
+                layers.append((stoff.chip(w, h, face, l["accent"], on) if self.themed else stoff.key(w, h, face, down=on), (x, y)))
+            labels.append((x + (14 if self.themed else 5 + w / 2), y + 5 + h / 2, tr(label), l["accent"] if on and not self.themed else l["text"] if self.themed or i == self.hover else l["muted"]))
         self.paint(*layers)
-        for x, y, label, color, on in labels:
-            self.create_text(x * f, y * f, text=label, fill=color, anchor="w" if self.themed else "center", font=(font_name(on), round(-12 * f)))
+        for x, y, label, color in labels:
+            self.create_text(x * f, y * f, text=label, fill=color, anchor="w" if self.themed else "center", font=(font_name(), round(-13 * f)))
+
+
+class Preview(Part):
+    def __init__(self, master, look: dict, size: tuple) -> None:
+        super().__init__(master, *size, look["plate"])
+        self.look, self.frame = look, None
+        self._draw()
+
+    def show(self, frame: Optional[np.ndarray]) -> None:
+        if frame is not self.frame:
+            self.frame = frame
+            self._draw()
+
+    def _draw(self) -> None:
+        l, f, (w, h) = self.look, self.scale_by, self.size
+        layers = [(stoff.key(w - 10, h - 10, l["key"], radius=9), (0, 0)), (stoff.well(w - 22, h - 22, "#000000" if self.frame is not None else l["hole"], radius=5), (6, 6))]
+        if self.frame is not None:
+            fh, fw = self.frame.shape[:2]
+            by = min((w - 24) / fw, (h - 24) / fh)
+            small = cv2.resize(self.frame, (max(1, round(fw * by)), max(1, round(fh * by))), interpolation=cv2.INTER_AREA)
+            layers.append((Image.fromarray(small).convert("RGBA"), ((w - small.shape[1]) // 2, (h - small.shape[0]) // 2)))
+        self.paint(*layers)
+        if self.frame is None:
+            self.create_text(w / 2 * f, h / 2 * f, text=tr("Nach dem Start siehst du hier, was die anderen sehen"), fill=l["muted"], width=(w - 80) * f, justify="center", font=(font_name(), round(-14 * f)))
 
 
 def spoken(label: str) -> str:
@@ -636,11 +652,13 @@ class App(ctk.CTk):
         self.rstate = StreamerState()
         self.stream_thread: Optional[StreamThread] = None
         self.logged_count = 0
+        self.found: Counter = Counter()
+        self.active: Optional[tuple] = None
+        self.page = "live"
 
         self.monitor_var = ctk.StringVar(value="1")
         self.fps_var = ctk.StringVar(value="30")
-        self.width_var = ctk.StringVar(value="960")
-        self.every_var = ctk.StringVar(value="2")
+        self.every_var = ctk.StringVar(value="1")
         self.mode_var = ctk.StringVar(value="black")
         self.model_var = ctk.StringVar(value="tiny")
         self.lang_var = ctk.StringVar(value="de")
@@ -667,23 +685,8 @@ class App(ctk.CTk):
         ctk.set_appearance_mode("dark" if dark else "light")
         self.after(60, self._tint_title)
         self.configure(fg_color=l["plate"])
-        self.box = {"fg_color": l["panel"], "border_width": 1, "border_color": stoff.edge(l["key"]), "corner_radius": 10}
         self.field = {"fg_color": l["hole"], "border_color": steel, "border_width": 1, "text_color": l["text"]}
-        self.menu = {"fg_color": l["key"], "button_color": l["key"], "button_hover_color": stoff.mix(l["key"], l["text"], 0.15), "text_color": l["text"],
-                     "dropdown_fg_color": l["key"], "dropdown_text_color": l["text"], "dropdown_hover_color": stoff.mix(l["key"], l["text"], 0.15)}
         self.words = {"text_color": l["text"]}
-        self.tick = {"fg_color": l["accent"], "hover_color": l["accent"], "checkmark_color": l["ink"], "border_color": steel, "text_color": l["text"]}
-
-    def _look_rows(self) -> None:
-        head = ctk.CTkFrame(self, fg_color="transparent")
-        head.pack(fill="x", padx=16, pady=(12, 4))
-        title = ctk.CTkFont(font_name(True), 17)
-        ctk.CTkLabel(head, text="Screen", font=title, **self.words).pack(side="left")
-        ctk.CTkLabel(head, text="Redactor", font=title, text_color=self.look["accent"]).pack(side="left")
-        Chips(head, sprache.CHOICES, self.ui_var.get(), lambda code: self._restyle(self.ui_var, code), self.look, (46, 32), len(sprache.CHOICES)).pack(side="right")
-        ctk.CTkLabel(head, text=tr("Sprache der App"), text_color=self.look["muted"]).pack(side="right", padx=(0, 8))
-        themes = [(key, values[0]) for key, values in themen.THEMES.items()]
-        Chips(self, themes, self.theme_var.get(), lambda key: self._restyle(self.theme_var, key), self.look, (115, 34), 6, True).pack(padx=(14, 14), anchor="w")
 
     def _restyle(self, variable, value: str) -> None:
         variable.set(value)
@@ -691,7 +694,7 @@ class App(ctk.CTk):
         self.after(1, self._rebuild)
 
     def _rebuild(self) -> None:
-        running, log = self.stream_thread is not None, self.log_box.get("1.0", "end-1c")
+        log = self.log_box.get("1.0", "end-1c")
         for child in self.winfo_children():
             child.destroy()
         self._build_ui()
@@ -699,78 +702,138 @@ class App(ctk.CTk):
         self.log_box.insert("end", log)
         self.log_box.see("end")
         self.log_box.configure(state="disabled")
-        self.start_btn.configure(state="disabled" if running else "normal")
-        self.stop_btn.configure(state="normal" if running else "disabled")
 
     def _build_ui(self) -> None:
         sprache.set(self.ui_var.get())
         self._use_style()
-        self.geometry("720x880")
-        self._look_rows()
+        l = self.look
+        head = ctk.CTkFrame(self, fg_color="transparent")
+        head.pack(fill="x", padx=20, pady=(12, 8))
+        title = ctk.CTkFont(font_name(True), 17)
+        ctk.CTkLabel(head, text="Screen", font=title, **self.words).pack(side="left")
+        ctk.CTkLabel(head, text="Redactor", font=title, text_color=l["accent"]).pack(side="left", padx=(0, 20))
+        pages = [("live", "Live"), ("log", "Protokoll"), ("setup", "Einstellungen")]
+        Chips(head, pages, self.page, self._open, l, (124, 38), 3, quiet=True).pack(side="left")
+        self._line(self).pack(fill="x")
         problem = obs_vcam_problem()
         if problem:
             print(f"[CAM] WARNUNG: {problem}")
-            ctk.CTkLabel(self, text=tr(problem), text_color=self.look["warn"], wraplength=680, justify="left").pack(fill="x", padx=16, pady=(12, 0))
-        cfg_frame = ctk.CTkFrame(self, **self.box)
-        cfg_frame.pack(fill="x", padx=14, pady=14)
+            ctk.CTkLabel(self, text=tr(problem), text_color=l["warn"], wraplength=930, justify="left", anchor="w").pack(fill="x", padx=22, pady=(12, 0))
+        self.geometry(f"980x{620 if problem else 570}")
+        self.pages = {}
+        for name, build in (("live", self._live_page), ("log", self._log_page), ("setup", self._setup_page)):
+            self.pages[name] = ctk.CTkFrame(self, fg_color="transparent")
+            build(self.pages[name])
+        self._open(self.page)
 
-        ctk.CTkLabel(cfg_frame, text=tr("Monitor"), **self.words).grid(row=0, column=0, sticky="w", padx=8, pady=6)
-        ctk.CTkEntry(cfg_frame, textvariable=self.monitor_var, width=110, **self.field).grid(row=0, column=1, padx=8, pady=6)
-        ctk.CTkLabel(cfg_frame, text=tr("FPS"), **self.words).grid(row=1, column=0, sticky="w", padx=8, pady=6)
-        ctk.CTkEntry(cfg_frame, textvariable=self.fps_var, width=110, **self.field).grid(row=1, column=1, padx=8, pady=6)
-        ctk.CTkLabel(cfg_frame, text=tr("OCR max. Breite"), **self.words).grid(row=2, column=0, sticky="w", padx=8, pady=6)
-        ctk.CTkEntry(cfg_frame, textvariable=self.width_var, width=110, **self.field).grid(row=2, column=1, padx=8, pady=6)
-        ctk.CTkLabel(cfg_frame, text=tr("OCR alle N Frames"), **self.words).grid(row=3, column=0, sticky="w", padx=8, pady=6)
-        ctk.CTkEntry(cfg_frame, textvariable=self.every_var, width=110, **self.field).grid(row=3, column=1, padx=8, pady=6)
+    def _open(self, page: str) -> None:
+        self.pages[self.page].pack_forget()
+        self.page = page
+        self.pages[page].pack(fill="both", expand=True, padx=15, pady=16)
 
-        ctk.CTkLabel(cfg_frame, text=tr("Modus"), **self.words).grid(row=0, column=2, sticky="w", padx=8, pady=6)
-        ctk.CTkOptionMenu(cfg_frame, values=["black", "blur"], variable=self.mode_var, width=130, **self.menu).grid(row=0, column=3, padx=8, pady=6)
-        ctk.CTkLabel(cfg_frame, text=tr("Modell"), **self.words).grid(row=1, column=2, sticky="w", padx=8, pady=6)
-        ctk.CTkOptionMenu(cfg_frame, values=["tiny", "small", "medium"], variable=self.model_var, width=130, **self.menu).grid(row=1, column=3, padx=8, pady=6)
-        ctk.CTkLabel(cfg_frame, text=tr("Lesesprache"), **self.words).grid(row=2, column=2, sticky="w", padx=8, pady=6)
-        ctk.CTkEntry(cfg_frame, textvariable=self.lang_var, width=130, **self.field).grid(row=2, column=3, padx=8, pady=6)
-        ctk.CTkCheckBox(cfg_frame, text=tr("GPU (DirectML), oft langsamer als CPU"), variable=self.dml_var, **self.tick).grid(row=3, column=2, columnspan=2, sticky="w", padx=8, pady=6)
+    def _line(self, master) -> tk.Frame:
+        return tk.Frame(master, height=1, bd=0, bg=stoff.mix(self.look["plate"], self.look["text"], 0.13))
 
-        ctk.CTkLabel(cfg_frame, text=tr("Sicherheitsverzögerung (ms)"), **self.words).grid(row=4, column=0, sticky="w", padx=8, pady=6)
-        ctk.CTkEntry(cfg_frame, textvariable=self.delay_var, width=110, **self.field).grid(row=4, column=1, padx=8, pady=6)
-        ctk.CTkLabel(cfg_frame, text=tr("Eigene Begriffe"), **self.words).grid(row=5, column=0, sticky="w", padx=8, pady=6)
-        ctk.CTkEntry(cfg_frame, textvariable=self.terms_var, width=380,
-                     placeholder_text=tr("Name, Adresse, ... (mit Komma trennen)"), **self.field).grid(row=5, column=1, columnspan=3, sticky="w", padx=8, pady=6)
+    def _title(self, master, text: str, top: int = 0) -> None:
+        ctk.CTkLabel(master, text=tr(text), font=ctk.CTkFont(font_name(True), 15), anchor="w", **self.words).pack(fill="x", padx=5, pady=(top, 6))
 
-        flip_frame = ctk.CTkFrame(self, **self.box)
-        flip_frame.pack(fill="x", padx=14, pady=(0, 14))
-        ctk.CTkLabel(flip_frame, text=tr("Bildausrichtung:"), **self.words).pack(side="left", padx=(10, 6), pady=10)
-        Switch(flip_frame, "Horizontal spiegeln", self.flip_h_var, self._on_flip_change, self.look).pack(side="left", padx=4, pady=10)
-        Switch(flip_frame, "Vertikal spiegeln", self.flip_v_var, self._on_flip_change, self.look).pack(side="left", padx=4, pady=10)
-        Switch(flip_frame, "Vorhang (alles schwarz)", self.curtain_var, self._on_curtain_change, self.look).pack(side="left", padx=4, pady=10)
+    def _row(self, master, text: str) -> ctk.CTkFrame:
+        self._line(master).pack(fill="x", padx=5)
+        row = ctk.CTkFrame(master, fg_color="transparent")
+        row.pack(fill="x", padx=(5, 0), pady=5)
+        ctk.CTkLabel(row, text=tr(text), **self.words).pack(side="left")
+        return row
 
-        btn_frame = ctk.CTkFrame(self, **self.box)
-        btn_frame.pack(fill="x", padx=14, pady=(0, 14))
-        self.start_btn = Key(btn_frame, "Start", self._start, self.look)
-        self.stop_btn = Key(btn_frame, "Stop", self._stop, self.look, "disabled")
-        self.start_btn.pack(side="left", padx=8, pady=10)
-        self.stop_btn.pack(side="left", padx=8, pady=10)
-        self.status_label = ctk.CTkLabel(btn_frame, text=f"{tr('Status')}: {tr('gestoppt')}", text_color=self.look["muted"])
-        self.status_label.pack(side="left", padx=16)
+    def _live_page(self, page) -> None:
+        l = self.look
+        side = ctk.CTkFrame(page, fg_color="transparent", width=300)
+        side.pack(side="right", fill="y", padx=(14, 0))
+        side.pack_propagate(False)
+        main = ctk.CTkFrame(page, fg_color="transparent")
+        main.pack(side="left", fill="both", expand=True)
+        self.preview = Preview(main, l, (626, 362))
+        self.preview.pack(anchor="nw")
+        foot = ctk.CTkFrame(main, fg_color="transparent")
+        foot.pack(fill="x", pady=(12, 0))
+        self.go_btn = Key(foot, "Stop" if self.stream_thread is not None else "Start", self._toggle, l, (160, 54), main=True)
+        self.go_btn.pack(side="right")
+        Switch(foot, "Vorhang (alles schwarz)", self.curtain_var, self._on_curtain_change, l).pack(side="right", padx=(0, 18))
+        words = ctk.CTkFrame(foot, fg_color="transparent")
+        words.pack(side="left", padx=(5, 0))
+        self.status_label = ctk.CTkLabel(words, text=tr("gestoppt"), text_color=l["muted"], anchor="w", justify="left", wraplength=230, height=22)
+        self.status_label.pack(anchor="w")
+        self.hits_now_label = ctk.CTkLabel(words, text="", text_color=l["muted"], anchor="w", height=22)
+        self.hits_now_label.pack(anchor="w")
 
-        shown = self.words
-        stat_frame = ctk.CTkFrame(self, **{**self.box, "fg_color": self.look["hole"], "border_width": self.field["border_width"], "border_color": self.field["border_color"]})
-        stat_frame.pack(fill="x", padx=14, pady=(0, 14))
-        self.fps_label = ctk.CTkLabel(stat_frame, text=tr("FPS") + ": -", **shown)
-        self.fps_label.grid(row=0, column=0, padx=12, pady=8, sticky="w")
-        self.texts_label = ctk.CTkLabel(stat_frame, text=tr("Erkannte Textfelder") + ": -", **shown)
-        self.texts_label.grid(row=0, column=1, padx=12, pady=8, sticky="w")
-        self.hits_now_label = ctk.CTkLabel(stat_frame, text=tr("Aktuell zensiert") + ": -", **shown)
-        self.hits_now_label.grid(row=1, column=0, padx=12, pady=8, sticky="w")
-        self.hits_total_label = ctk.CTkLabel(stat_frame, text=tr("Gesamt zensiert") + ": 0", **shown)
-        self.hits_total_label.grid(row=1, column=1, padx=12, pady=8, sticky="w")
-        self.ocr_label = ctk.CTkLabel(stat_frame, text=tr("OCR-Dauer") + ": -", **shown)
-        self.ocr_label.grid(row=2, column=0, columnspan=2, padx=12, pady=8, sticky="w")
+        self._title(side, "Eigene Begriffe")
+        ctk.CTkEntry(side, textvariable=self.terms_var, **self.field).pack(fill="x", padx=5)
+        ctk.CTkLabel(side, text=tr("Name, Adresse, ... (mit Komma trennen)"), text_color=l["muted"], anchor="w", justify="left", wraplength=286).pack(fill="x", padx=5)
+        self._title(side, "Modus", 14)
+        Chips(side, [("black", "Schwarz"), ("blur", "Unscharf")], self.mode_var.get(), self.mode_var.set, l, (147, 36), 2).pack(anchor="w")
+        self._title(side, "Gefunden", 14)
+        self.found_rows = []
+        for _ in range(4):
+            self._line(side).pack(fill="x", padx=5)
+            row = ctk.CTkFrame(side, fg_color="transparent")
+            row.pack(fill="x", padx=5)
+            pair = ctk.CTkLabel(row, text="", height=30, **self.words), ctk.CTkLabel(row, text="", height=30, **self.words)
+            pair[0].pack(side="left")
+            pair[1].pack(side="right")
+            self.found_rows.append(pair)
+        self.note_label = ctk.CTkLabel(side, text="", text_color=l["warn"], anchor="w", justify="left", wraplength=286)
+        self.note_label.pack(side="bottom", fill="x", padx=5)
+        self._show_found()
 
-        ctk.CTkLabel(self, text=tr("Zensur-Protokoll"), font=ctk.CTkFont(font_name(True), 13), **self.words).pack(anchor="w", padx=16)
-        self.log_box = ctk.CTkTextbox(self, height=230, **self.field)
-        self.log_box.pack(fill="both", expand=True, padx=14, pady=(6, 28))
+    def _log_page(self, page) -> None:
+        stats = ctk.CTkFrame(page, fg_color="transparent")
+        stats.pack(fill="x", padx=5, pady=(0, 12))
+        self.stats = {}
+        for i, name in enumerate(("FPS", "Erkannte Textfelder", "Gesamt zensiert", "OCR-Dauer")):
+            stats.grid_columnconfigure(i, weight=1, uniform="stats")
+            ctk.CTkLabel(stats, text=tr(name), text_color=self.look["muted"], anchor="w").grid(row=0, column=i, sticky="w")
+            self.stats[name] = ctk.CTkLabel(stats, text="-", font=ctk.CTkFont(font_name(), 20), anchor="w", **self.words)
+            self.stats[name].grid(row=1, column=i, sticky="w")
+        self.slow_label = ctk.CTkLabel(page, text="", text_color=self.look["warn"], anchor="w", height=20)
+        self.slow_label.pack(fill="x", padx=5)
+        self.log_box = ctk.CTkTextbox(page, **self.field)
+        self.log_box.pack(fill="both", expand=True, padx=5)
         self.log_box.configure(state="disabled")
+
+    def _setup_page(self, page) -> None:
+        l = self.look
+        left, right = ctk.CTkFrame(page, fg_color="transparent", width=440), ctk.CTkFrame(page, fg_color="transparent")
+        left.pack(side="left", fill="y")
+        left.pack_propagate(False)
+        right.pack(side="left", fill="both", expand=True, padx=(26, 0))
+        self._title(left, "Aufnahme")
+        for text, variable in (("Monitor", self.monitor_var), ("FPS", self.fps_var), ("OCR alle N Frames", self.every_var),
+                               ("Sicherheitsverzögerung (ms)", self.delay_var), ("Lesesprache", self.lang_var)):
+            ctk.CTkEntry(self._row(left, text), textvariable=variable, width=90, **self.field).pack(side="right", padx=5)
+        models = [("tiny", "Tiny"), ("small", "Small"), ("medium", "Medium")]
+        Chips(self._row(left, "Modell"), models, self.model_var.get(), self.model_var.set, l, (80, 34), 3).pack(side="right")
+        self._line(left).pack(fill="x", padx=5, pady=(0, 6))
+        for text, variable, command in (("Horizontal spiegeln", self.flip_h_var, self._on_flip_change), ("Vertikal spiegeln", self.flip_v_var, self._on_flip_change),
+                                        ("GPU (DirectML), oft langsamer als CPU", self.dml_var, None)):
+            Switch(left, text, variable, command, l).pack(anchor="w", pady=1)
+        self._title(right, "Aussehen")
+        themes = [(key, values[0]) for key, values in themen.THEMES.items()]
+        Chips(right, themes, self.theme_var.get(), lambda key: self._restyle(self.theme_var, key), l, (150, 40), 3, themed=True).pack(anchor="w")
+        self._title(right, "Sprache der App", 16)
+        Chips(right, sprache.CHOICES, self.ui_var.get(), lambda code: self._restyle(self.ui_var, code), l, (62, 36), len(sprache.CHOICES)).pack(anchor="w")
+
+    def _toggle(self) -> None:
+        self._stop() if self.stream_thread is not None else self._start()
+
+    def _stream_fields(self) -> tuple:
+        live = ("theme", "ui_language", "flip_h", "flip_v")
+        return tuple(var.get() for key, var in self._fields().items() if key not in live)
+
+    def _show_found(self) -> None:
+        top = self.found.most_common(len(self.found_rows))
+        for i, (name, number) in enumerate(self.found_rows):
+            label, count = top[i] if i < len(top) else ("", "")
+            name.configure(text=tr(label) if label else "")
+            number.configure(text=str(count))
 
     def _tint_title(self) -> None:
         l = self.look
@@ -792,7 +855,7 @@ class App(ctk.CTk):
 
     def _fields(self) -> dict:
         return {
-            "monitor": self.monitor_var, "fps": self.fps_var, "width": self.width_var, "every": self.every_var,
+            "monitor": self.monitor_var, "fps": self.fps_var, "every": self.every_var,
             "mode": self.mode_var, "model": self.model_var, "lang": self.lang_var, "dml": self.dml_var,
             "flip_h": self.flip_h_var, "flip_v": self.flip_v_var, "delay": self.delay_var, "terms": self.terms_var,
             "theme": self.theme_var, "ui_language": self.ui_var,
@@ -823,7 +886,6 @@ class App(ctk.CTk):
                 monitor=int(self.monitor_var.get()),
                 fps=int(self.fps_var.get()),
                 ocr_every=max(1, int(self.every_var.get())),
-                ocr_max_width=max(320, int(self.width_var.get())),
                 lang=self.lang_var.get().strip() or "de",
                 model_tier=self.model_var.get(),
                 mode=self.mode_var.get(),
@@ -841,50 +903,51 @@ class App(ctk.CTk):
         self.rstate.set_curtain(self.curtain_var.get())
         self.active_delay = cfg.safety_delay_ms
         self.logged_count = 0
+        self.found.clear()
+        self.active = self._stream_fields()
         self.log_box.configure(state="normal")
         self.log_box.delete("1.0", "end")
         self.log_box.configure(state="disabled")
 
         self.stream_thread = StreamThread(cfg, self.rstate)
         self.stream_thread.start()
-        self.start_btn.configure(state="disabled")
-        self.stop_btn.configure(state="normal")
+        self.go_btn.say("Stop")
 
     def _stop(self) -> None:
         if self.stream_thread is not None:
             self.stream_thread.request_stop()
             self.stream_thread.join(timeout=3.0)
             self.stream_thread = None
-        self.start_btn.configure(state="normal")
-        self.stop_btn.configure(state="disabled")
+        self.go_btn.say("Start")
 
     def _refresh(self) -> None:
-        snap = self.rstate.snapshot()
-        l = self.look
-        text = f"{tr('Status')}: {tr({'laedt': 'lädt'}.get(snap['status'], snap['status']))}"
+        snap, l, running = self.rstate.snapshot(), self.look, self.stream_thread is not None
+        status = tr({"laedt": "lädt"}.get(snap["status"], snap["status"]))
         if snap["error"]:
-            text += f" ({tr(snap['error'])})"
-        self.status_label.configure(text=text, text_color={"aktiv": l["good"], "laedt": l["warn"], "fehler": l["bad"]}.get(snap["status"], l["muted"]))
-        for label, name, value in ((self.fps_label, "FPS", f"{snap['fps']:.1f}"), (self.texts_label, "Erkannte Textfelder", snap["texts"]),
-                                   (self.hits_now_label, "Aktuell zensiert", snap["hits_now"]), (self.hits_total_label, "Gesamt zensiert", snap["hits_total"])):
-            label.configure(text=f"{tr(name)}: {value}")
+            status += f": {tr(snap['error'])}"
+        self.status_label.configure(text=status, text_color={"aktiv": l["good"], "laedt": l["warn"], "fehler": l["bad"]}.get(snap["status"], l["muted"]))
+        self.hits_now_label.configure(text=f"{tr('Aktuell zensiert')}: {snap['hits_now']}" if running else "")
         ocr_ms, delay_ms = snap["ocr_ms"], getattr(self, "active_delay", 0)
-        slow = bool(ocr_ms and ocr_ms > delay_ms)
-        shown = f"{tr('OCR-Dauer')}: " + (f"{ocr_ms:.0f} ms" if ocr_ms else "-")
-        if slow:
-            shown += ". " + tr("Die Verzögerung von {} ms ist zu kurz, neuer Text kann kurz sichtbar sein").format(delay_ms)
-        self.ocr_label.configure(text=shown, text_color=l["warn"] if slow else l["text"])
+        for name, value in (("FPS", f"{snap['fps']:.1f}"), ("Erkannte Textfelder", snap["texts"]), ("Gesamt zensiert", snap["hits_total"]), ("OCR-Dauer", f"{ocr_ms:.0f} ms" if ocr_ms else "-")):
+            self.stats[name].configure(text=str(value))
+        slow = ocr_ms and ocr_ms > delay_ms
+        self.slow_label.configure(text=tr("Die Erkennung dauert länger als {} ms, das Bild ruckelt").format(delay_ms) if slow else "")
+        self.note_label.configure(text=tr("Gilt ab dem nächsten Start") if running and self.active != self._stream_fields() else "")
+        if self.page == "live":
+            self.preview.show(self.rstate.sent if running else None)
 
-        log = snap["log"]
-        if len(log) > self.logged_count:
+        fresh = snap["hits_total"] - self.logged_count
+        if fresh > 0:
             self.log_box.configure(state="normal")
-            for ts, label in log[self.logged_count:]:
+            for ts, label in snap["log"][-fresh:]:
                 self.log_box.insert("end", f"{ts}  {spoken(label)}\n")
+                self.found["Andere" if label.startswith("Wert zu ") else label] += 1
             self.log_box.see("end")
             self.log_box.configure(state="disabled")
-            self.logged_count = len(log)
+            self.logged_count = snap["hits_total"]
+            self._show_found()
 
-        self.after(400, self._refresh)
+        self.after(200, self._refresh)
 
     def _hide_from_capture(self) -> None:
         try:

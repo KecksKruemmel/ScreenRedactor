@@ -54,7 +54,8 @@ Protokoll|Log|Journal|Registro|Dziennik|Günlük
 Sicherheitsverzögerung|Safety delay|Délai de sécurité|Retardo de seguridad|Opóźnienie ochronne|Güvenlik gecikmesi
 Sprache der App|App language|Langue de l'appli|Idioma de la app|Język aplikacji|Uygulama dili
 ungültige Einstellungen|invalid settings|réglages invalides|ajustes no válidos|nieprawidłowe ustawienia|geçersiz ayarlar
-Die Verzögerung von {} ms ist zu kurz, neuer Text kann kurz sichtbar sein|The delay of {} ms is too short, new text may be visible for a moment|Le délai de {} ms est trop court, un nouveau texte peut être visible un instant|El retardo de {} ms es demasiado corto, el texto nuevo puede verse un momento|Opóźnienie {} ms jest za krótkie, nowy tekst może być chwilę widoczny|{} ms gecikme çok kısa, yeni metin kısa süre görünebilir
+Die Erkennung dauert länger als {} ms, das Bild ruckelt|Recognition takes longer than {} ms, the picture stutters|La reconnaissance dépasse {} ms, l'image saccade|El reconocimiento tarda más de {} ms, la imagen va a tirones|Rozpoznawanie trwa dłużej niż {} ms, obraz się zacina|Tanıma {} ms'den uzun sürüyor, görüntü takılıyor
+Dieser Monitor ist nicht angeschlossen|This monitor is not connected|Cet écran n'est pas connecté|Este monitor no está conectado|Ten monitor nie jest podłączony|Bu monitör bağlı değil
 Eigener Begriff|Your own term|Ton propre mot|Término propio|Własne słowo|Kendi kelimen
 E-Mail|Email|E-mail|Correo|E-mail|E-posta
 API-Schluessel|API key|Clé API|Clave de API|Klucz API|API anahtarı
@@ -66,3 +67,11 @@ Wert zu {}|Value for {}|Valeur de {}|Valor de {}|Wartość dla {}|{} değeri
 Keine Bildschirmaufnahme|No screen capture|Pas de capture d'écran|Sin captura de pantalla|Brak przechwytywania ekranu|Ekran görüntüsü alınamıyor
 OCR-Prozess wurde beendet|The OCR process has ended|Le processus OCR s'est arrêté|El proceso OCR ha terminado|Proces OCR został zakończony|OCR işlemi sonlandı
 OCR-Prozess antwortet nicht|The OCR process does not respond|Le processus OCR ne répond pas|El proceso OCR no responde|Proces OCR nie odpowiada|OCR işlemi yanıt vermiyor
+Live|Live|Direct|En vivo|Na żywo|Canlı
+Schwarz|Black|Noir|Negro|Czarny|Siyah
+Unscharf|Blurred|Flou|Desenfocado|Rozmyty|Bulanık
+Gefunden|Found|Trouvé|Encontrado|Znalezione|Bulunanlar
+Andere|Other|Autres|Otros|Inne|Diğer
+Aufnahme|Capture|Capture|Captura|Przechwytywanie|Yakalama
+Nach dem Start siehst du hier, was die anderen sehen|After you press Start, you see here what the others see|Après le démarrage, tu vois ici ce que voient les autres|Después de iniciar, aquí ves lo que ven los demás|Po uruchomieniu zobaczysz tu to, co widzą inni|Başlattıktan sonra diğerlerinin gördüğünü burada görürsün
+Gilt ab dem nächsten Start|Applies from the next start|Valable au prochain démarrage|Se aplica desde el próximo inicio|Obowiązuje od następnego uruchomienia|Sonraki başlatmadan itibaren geçerli

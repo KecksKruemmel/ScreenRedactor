@@ -75,7 +75,10 @@ class TextMatcher:
         self.ip = re.compile(r"\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b")
         self.iban = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b", f)
         self.card = re.compile(r"\b(?:\d[ -]?){13,19}\b")
-        self.phone = re.compile(r"(?:\+|\b00)\d{1,3}[ /-]?\(?\d{2,5}\)?[ /-]?\d{3,}(?:[ /-]?\d{2,})*\b|\b0\d{2,5}[ /-]\d{4,}(?:[ /-]?\d{2,})*\b")
+        self.phone = re.compile(
+            r"(?:\+|\b00)\d{1,3}[ /-]?(?:\(0\)[ /-]?)?\(?\d{2,5}\)?(?:[ /-]{0,3}\d){3,12}(?!\d)|"
+            r"(?<![\w.,])\(?0[1-9]\d{1,4}\)?(?:[ /-]{0,3}\d){4,12}(?!\d)"
+        )
         self.custom = [t.strip().casefold() for t in custom_terms if len(t.strip()) >= 3]
 
     def _random_token(self, text: str) -> bool:
@@ -194,12 +197,17 @@ class FrameDelay:
         self.delay = max(0.0, delay)
         self.frames: deque = deque()
 
-    def push(self, now: float, frame):
-        self.frames.append((now, frame))
-        due = now - self.delay
-        while len(self.frames) > 1 and self.frames[1][0] <= due:
+    def add(self, taken: float, frame) -> None:
+        self.frames.append((taken, frame))
+
+    def clear(self) -> None:
+        self.frames.clear()
+
+    def due(self, now: float):
+        limit = now - self.delay
+        while len(self.frames) > 1 and self.frames[1][0] <= limit:
             self.frames.popleft()
-        return self.frames[0] if self.frames[0][0] <= due else None
+        return self.frames[0] if self.frames and self.frames[0][0] <= limit else None
 
 
 class BoxHistory:
@@ -244,18 +252,12 @@ def merge_rects(rects: Sequence[Box], gap: int = 0) -> List[Box]:
     return sorted(out)
 
 
-def plan_crops(rects: Sequence[Box], width: int, height: int, margin: int = 32, max_area: float = 0.4, min_side: int = 48):
+def plan_crops(rects: Sequence[Box], width: int, height: int, gap: int = 32, max_area: float = 0.4):
     if not rects:
         return []
-    grown = []
-    for x1, y1, x2, y2 in rects:
-        x1, y1, x2, y2 = max(0, x1 - margin), max(0, y1 - margin), min(width, x2 + margin), min(height, y2 + margin)
-        if x2 - x1 < min_side:
-            x1, x2 = max(0, x1 - (min_side - (x2 - x1)) // 2), min(width, x1 + min_side)
-        if y2 - y1 < min_side:
-            y1, y2 = max(0, y1 - (min_side - (y2 - y1)) // 2), min(height, y1 + min_side)
-        grown.append((x1, y1, x2, y2))
-    crops = merge_rects(grown, gap=margin)
+    mx, my = max(480, width // 4), max(64, height // 20)
+    grown = [(max(0, x1 - mx), max(0, y1 - my), min(width, x2 + mx), min(height, y2 + my)) for x1, y1, x2, y2 in rects]
+    crops = merge_rects(grown, gap)
     area = sum((x2 - x1) * (y2 - y1) for x1, y1, x2, y2 in crops)
     return FULL if area > max_area * width * height else crops
 

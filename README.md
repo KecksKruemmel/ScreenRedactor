@@ -30,22 +30,23 @@ Misspelled or leetspeak versions such as `Pa55w0rd` or `t0ken` are caught as wel
 
 ## Safety delay
 
-Without a delay, new text would be visible until the recognition has read it. ScreenRedactor holds the stream back by a configurable safety delay (default 400 ms), so every frame is checked before it goes out. If text scrolls during that time, every position it had stays covered.
+Only pictures the recognition has read go out. When something on screen changes, the stream keeps showing the last checked picture until the changed area has been read, so new text never appears uncovered while the recognition is still working. If the recognition hangs, the picture freezes. If it fails, the output turns black.
 
-The window shows how long it takes from a change on screen until it is recognised. If that gets longer than the delay, a warning appears. Raise the delay then, or pick a smaller model.
+On top of that every checked picture waits for the safety delay (default 400 ms), so a hit found a moment later still covers the pictures before it.
+
+The price is smoothness: large moving areas such as videos, games or fast scrolling only update as often as the recognition can read them, which can mean one picture per second or less. ScreenRedactor is made for desktop, code and browser work, not for streaming games. The window shows how long recognition takes and tells you when it takes longer than the delay.
 
 ## Performance
 
-- Only the parts of the screen that changed are read, at full resolution. Typing in a field is recognised in about 10 to 50 ms. A full scan runs every 4 seconds as a safety net.
-- Text recognition runs in its own process, so it never makes the stream stutter.
+- Only the changed parts of the screen are read, with a wide margin so that labels and whole lines are included. Everything is read at full resolution.
+- As a safety net, a static screen is re-read in strips, one strip every 4 seconds.
+- Text recognition runs in its own process.
 - Capturing and sending run in parallel.
 - The ScreenRedactor window hides itself from screen capture. Viewers do not see it, and its own log cannot trigger new detections.
 
-Measured on a 2560×1440 screen (Ryzen 7 7800X3D): 25 to 30 FPS, typical recognition 10 to 50 ms, full scan about 250 ms.
-
 ## Curtain
 
-The *Vorhang* switch turns the whole output black instantly, for example while you open a password manager.
+The *Vorhang* switch turns the whole output black instantly, for example while you open a password manager. After you open it again, the output stays black until a new picture has been read. Nothing from the time behind the curtain is sent.
 
 ## Installation
 
@@ -72,10 +73,9 @@ The app is then in `dist\ScreenRedactor\ScreenRedactor.exe`; the target PC needs
 
 | Setting | Meaning |
 | --- | --- |
-| Monitor | which screen is captured (1 = primary) |
+| Monitor | which screen is captured (1 = primary, 0 = all). A screen that is not connected gives an error |
 | FPS | frames per second of the virtual camera |
-| OCR max. Breite | image width for the full scan; changed areas are always read at full resolution |
-| OCR alle N Frames | how often the screen is checked for changes |
+| OCR alle N Frames | how often the screen is checked for changes; 1 is smoothest, higher values save CPU and lower the picture rate |
 | Modus | `black` box or `blur` |
 | Modell | `tiny` (default, fastest), `small`, `medium`. Larger models are slower and only rarely more accurate on screen text |
 | Theme | 12 color themes, light and dark |
@@ -93,7 +93,7 @@ Settings are saved in `%APPDATA%\ScreenRedactor\settings.json`.
 | --- | --- |
 | Orange warning *OBS Virtual Camera ist kaputt* / no picture in Discord or OBS | The camera driver points to an uninstalled OBS. Reinstall OBS Studio. |
 | Status *fehler* right after start | Delete `.venv` and run `start_screen_redactor.bat` again. |
-| Recognition slower than the safety delay | Use model `tiny`, turn GPU off, or raise the delay. |
+| The picture stutters | Large moving areas take time to read. Use model `tiny`, turn GPU off, or close videos and animations on the captured screen. |
 
 ## Privacy
 
@@ -108,7 +108,7 @@ ScreenRedactor lowers the risk of leaking data on stream, but it cannot guarante
 .venv\Scripts\python tests\test_pipeline.py
 ```
 
-`test_core` covers the detection rules, label/value pairing, change areas and the safety delay. `test_pipeline` runs the real capture loop with a simulated screen, camera and OCR: an API key that appears mid-stream must never reach the camera, and a small change must be read from a crop instead of a full scan.
+`test_core` covers the detection rules, label/value pairing, change areas and the safety delay. `test_pipeline` runs the real capture loop with a simulated screen, camera and OCR: an API key that appears mid-stream must never reach the camera, even with slow recognition, a mirrored picture or right after the curtain.
 
 Built with Python, OpenCV, RapidOCR (ONNX Runtime / DirectML), mss, pyvirtualcam, CustomTkinter, PyInstaller.
 
